@@ -9,6 +9,8 @@ Sitio estático de **Vanyven** (vista pública): páginas HTML y módulos JavaSc
 | `js/config.js` | Lo que cambia al publicar: dónde están los datos y el mapa base, y la vista inicial. |
 | `js/search.js`, `js/util.js` | Funciones puras (búsqueda sin acentos, validación de colores y números de ruta). |
 | `js/selector.js`, `js/card.js`, `js/mapa.js` | Selector (combobox accesible), ficha única (con votos) y mapa. |
+| `trayecto.html`, `js/trayecto.js` | «Tu trayecto»: eliges hasta 3 rutas y se arma una tarjeta (imagen) para compartir. **Elegir rutas no hace ninguna petición**: la página carga siempre `index.json`, `shapes.json` y `colonias.json`. |
+| `js/trip.js`, `js/trip-card.js` | Lógica pura de «Tu trayecto» (colonias por turnos, ajuste de siluetas, partir texto) y dibujo de la tarjeta en un canvas. El aspecto vive en `TRIP_THEME` (`config.js`). |
 | `js/votes.js` | Votos por paradero: reglas (3 más votadas, alternar, tope por ruta) y almacenamiento en el navegador. Hoy con conteos de **ejemplo** (la ficha lo dice). |
 | `css/vanyven.css` | Estilos, móvil primero. |
 | `vendor/` | MapLibre GL JS y el mapa base propio en `vendor/basemap/` (**no se versionan**; se generan con los comandos de abajo). |

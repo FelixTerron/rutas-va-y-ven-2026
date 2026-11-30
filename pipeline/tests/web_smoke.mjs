@@ -16,7 +16,8 @@ import { openChrome, sleep } from './cdp.mjs';
 import { filterRoutes, normalize } from '../../web/js/search.js';
 import { isRouteNumber, safeColor, textOn } from '../../web/js/util.js';
 import { createVotes, sampleCounts, topCategories } from '../../web/js/votes.js';
-import { VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE, VOTE_TOP } from '../../web/js/config.js';
+import { VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE, VOTE_TOP, TRIP_MAX_ROUTES, TRIP_CARD_COLONIAS } from '../../web/js/config.js';
+import { fitLines, pickColonias, wrapText } from '../../web/js/trip.js';
 
 const root = resolve(import.meta.dirname, '../..');
 const HOME_BUDGET_KB = 150;  // la página de inicio (sin mapa), comprimida; propuesta de diseño, ver DECISIONS.md
@@ -102,6 +103,20 @@ try {
   check(!mk(broken).has('1', 'a') && mk({ getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } }).toggle('1', 'a', '10').ok && mk(undefined).toggle('1', 'a', '10').ok,
     'votos: con almacenamiento dañado, bloqueado o ausente no falla (vale en esta visita)');
 
+  // --- «Tu trayecto»: lógica pura
+  check(pickColonias([['Centro', 'Itzimná', 'Montejo'], ['centro', 'Caucel'], ['Xmatkuil']], 5).join() === 'Centro,Xmatkuil,Itzimná,Caucel,Montejo',
+    'trayecto: las colonias se toman por turnos entre rutas, sin repetir el mismo nombre (aunque cambien acentos o mayúsculas)');
+  check(pickColonias([['A', 'B', 'C', 'D']], 2).join() === 'A,B' && pickColonias([[], []], 3).length === 0, 'trayecto: pickColonias respeta el tope y las rutas sin colonias');
+  const fit = fitLines([[[-89.7, 20.9], [-89.5, 21.1]]], { x: 100, y: 100, w: 400, h: 200 })[0];
+  const inBox = fit.every(([x, y]) => x >= 99.9 && x <= 500.1 && y >= 99.9 && y <= 300.1);
+  check(inBox && fit[1][1] < fit[0][1], 'trayecto: las líneas caben en el recuadro y el norte queda arriba');
+  const wide = fitLines([[[0, 0], [1, 0]], [[0, 0], [0, 1]]], { x: 0, y: 0, w: 100, h: 100 });
+  check(Math.abs((wide[0][1][0] - wide[0][0][0]) - (wide[1][0][1] - wide[1][1][1])) < 0.01, 'trayecto: no se deforman (1° de longitud y de latitud miden lo mismo en el recuadro cerca del ecuador)');
+  const measure = s => s.length * 10;
+  check(wrapText('uno dos tres cuatro', 100, measure).join('|') === 'uno dos|tres|cuatro', 'trayecto: wrapText parte en líneas del ancho dado');
+  const cut = wrapText('uno dos tres cuatro cinco seis', 100, measure, 2);
+  check(cut.length === 2 && cut[1].endsWith('…') && measure(cut[1]) <= 100, 'trayecto: wrapText corta con «…» al pasar el máximo de líneas');
+
   chrome = await openChrome({ captureLog: true });
   const { send, ev, jsErrors } = chrome;
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });  // sin ventana, la página no tendría foco
@@ -135,7 +150,8 @@ try {
     await go('/web/index.html');
     const home = await ev('document.body.innerText');
     check(/Abrir el mapa/.test(home), 'inicio: botón «Abrir el mapa»');
-    check(await ev('document.querySelector("a.big-link").getAttribute("href")') === 'mapa.html', 'inicio: el botón lleva al mapa');
+    check(JSON.stringify(await ev('[...document.querySelectorAll("a.big-link")].map(a=>a.getAttribute("href"))')) === '["trayecto.html","mapa.html"]'
+      && /Tu trayecto/.test(home), 'inicio: «Tu trayecto» y «Abrir el mapa» llevan a su página');
     check(/no recopila datos sobre cómo usas el transporte público: ni qué rutas tomas, ni de dónde a dónde, ni a qué hora/.test(home), 'inicio: aviso de privacidad aprobado');
     check(/no pertenece ni está afiliado a la ATY, a ningún gobierno ni a ningún partido político/.test(home), 'inicio: aviso de independencia');
     check(/ATY \(GTFS\)/.test(home) && /OpenStreetMap/.test(home) && /Protomaps/.test(home), 'inicio: fuentes citadas (ATY, OpenStreetMap, Protomaps)');
@@ -143,6 +159,47 @@ try {
     check(await noOverflow(), 'inicio: nada se sale del ancho de la pantalla');
     const homeKb = [...served.values()].reduce((a, b) => a + b, 0) / 1024;
     check(homeKb <= HOME_BUDGET_KB && ![...served.keys()].some(p => p.includes('vendor')), `inicio: pesa ≤ ${HOME_BUDGET_KB} KB comprimidos y no carga el mapa`, `${homeKb.toFixed(1)} KB`);
+
+
+    // Tu trayecto
+    const coloniasFile = JSON.parse(await readFile(join(root, 'data/processed/public/colonias.json'), 'utf8'));
+    await go('/web/trayecto.html');
+    if (await waitFor('!!window.vanyven && !!vanyven.trip', 'la página «Tu trayecto»')) {
+      const tripKb = [...served.values()].reduce((a, b) => a + b, 0) / 1024;
+      const loaded = new Set(served.keys());
+      check(!(await visible('#trip-card')) && await ev('document.getElementById("trip-save").disabled') && await visible('#trip-empty'), 'trayecto: empieza sin rutas, sin tarjeta y con el botón de guardar desactivado');
+      check(/no recopila datos sobre cómo usas el transporte público: ni qué rutas tomas, ni de dónde a dónde, ni a qué hora\. Las rutas de "Tu trayecto" se quedan en tu navegador\./.test(await ev('document.body.innerText')), 'trayecto: aviso de privacidad aprobado, con la frase de «Tu trayecto»');
+      check(await noOverflow() && await ev('document.getElementById("route-input").getBoundingClientRect().height>=44'), 'trayecto: nada se sale del ancho y el campo mide al menos 44 px');
+      const pick = async num => { await ev('document.getElementById("route-input").focus()'); await sleep(150); await ev(`document.querySelector('#route-list li[data-route="${num}"]').click()`); await sleep(250); };
+      for (const num of ['10', '95', '1']) await pick(num);
+      check(JSON.stringify(await ev('vanyven.trip.chosen()')) === '["10","95","1"]' && await ev('document.querySelectorAll("#trip-routes li").length') === 3, 'trayecto: se pueden elegir hasta 3 rutas y quedan en la lista');
+      await pick('2');
+      check(await ev('document.querySelectorAll("#trip-routes li").length') === TRIP_MAX_ROUTES && new RegExp(`hasta ${TRIP_MAX_ROUTES} rutas`).test(await ev('document.getElementById("trip-status").innerText')), 'trayecto: una cuarta ruta no entra y se explica por qué');
+      await pick('10');
+      check(await ev('document.querySelectorAll("#trip-routes li").length') === 3 && /ya está en tu trayecto/.test(await ev('document.getElementById("trip-status").innerText')), 'trayecto: elegir otra vez la misma ruta no la repite y se avisa');
+      await ev('document.querySelector("#trip-routes li button").click()'); await sleep(200);
+      check(JSON.stringify(await ev('vanyven.trip.chosen()')) === '["95","1"]' && (await ev('document.getElementById("trip-status").innerText')) === '', 'trayecto: «×» quita la ruta y limpia el aviso');
+      await pick('10');
+      const chosen = ['95', '1', '10'];
+      const want = pickColonias(chosen.map(n => coloniasFile.routes[n] ?? []), TRIP_CARD_COLONIAS);
+      check(want.length > 0 && (await ev('document.getElementById("trip-colonias").innerText')) === want.join(' · ') && /Algunas de las colonias que recorren tus rutas/.test(await ev('document.getElementById("trip-colonias-box").innerText')), 'trayecto: se muestran algunas colonias de las rutas, no todas', want.join(', '));
+      check(/aproximadas.*OpenStreetMap/.test(await ev('document.getElementById("trip-colonias-box").innerText')) && !/todas las colonias/i.test(await ev('document.body.innerText')), 'trayecto: se dice que son aproximadas y de OpenStreetMap, y nunca «todas»');
+      // La tarjeta: hay pixeles del color de cada ruta y la imagen sale como PNG de tamaño razonable
+      const colors = await ev('[...document.querySelectorAll("#trip-routes .num")].map(e=>getComputedStyle(e).backgroundColor.match(/\\d+/g).slice(0,3).join(","))');
+      const hits = await ev(`(()=>{const c=document.getElementById("trip-canvas"),d=c.getContext("2d").getImageData(0,360,c.width,560).data,want=${JSON.stringify(colors)},n=want.map(()=>0);
+        for(let i=0;i<d.length;i+=4*3){const k=want.indexOf(d[i]+","+d[i+1]+","+d[i+2]);if(k>=0)n[k]++}return n})()`);
+      check(hits.every(n => n > 100), 'trayecto: la tarjeta dibuja cada ruta con su color', hits.join('/'));
+      const png = await ev('vanyven.trip.blob().then(b=>b?[b.size,b.type]:null)');
+      check(!!png && png[1] === 'image/png' && png[0] > 20_000 && png[0] < 2_000_000, 'trayecto: la imagen para compartir sale como PNG', png?.join(' '));
+      check(!(await ev('document.getElementById("trip-save").disabled')) && await ev('document.getElementById("trip-save").getBoundingClientRect().height>=44'), 'trayecto: el botón de compartir se activa y mide al menos 44 px');
+      check(await ev('document.getElementById("trip-canvas").getAttribute("aria-label")').then(s => /95, 1, 10/.test(s)), 'trayecto: la tarjeta tiene una descripción para lectores de pantalla');
+      // Privacidad: elegir, quitar y cambiar rutas no pidió nada al servidor ni tocó la dirección
+      const after = new Set(served.keys());
+      check([...after].every(p => loaded.has(p)) && await ev('location.search') === '' && await ev('location.hash') === '', 'trayecto: elegir rutas no hace ninguna petición nueva ni escribe la elección en la dirección');
+      check(![...loaded].some(p => /routes\//.test(p)) && ['index.json', 'shapes.json', 'colonias.json'].every(f => [...loaded].some(p => p.endsWith(f))), 'trayecto: la página carga siempre los mismos tres archivos y no pide el de ninguna ruta', [...loaded].filter(p => p.includes('public')).map(p => p.split('/').pop()).join(', '));
+      check(await noOverflow(), 'trayecto: con la tarjeta y las colonias nada se sale del ancho');
+      check(tripKb < 150, 'trayecto: la página pesa menos de 150 KB comprimidos', `${tripKb.toFixed(1)} KB`);
+    }
 
     // Mapa vacío y selector
     await go('/web/mapa.html');

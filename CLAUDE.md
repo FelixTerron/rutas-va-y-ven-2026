@@ -52,10 +52,10 @@ Hecho: descarga del GTFS (`download.py`), lectura (`gtfs.py`), rutas distintas p
 caminando a la parada más cercana con la red de OSM (`streets.py`, `access.py`), visor HTML local (`viewer.py`) con
 paradas, rutas y frecuencia estimada (7-9 h) por parada, guía y consideraciones, acceso ponderado por población
 (INEGI, `population.py`: 72.8 % de las personas a ≤400 m, rango 58-85 %; el visor **requiere** `data/raw/inegi/`),
-datos ligeros de la vista pública (`public_data.py`: 105 rutas, 219 KB comprimidos en total), 24 pruebas y dos pruebas de humo (visor y web; la web corre sin internet).
+datos ligeros de la vista pública (`public_data.py`: 105 rutas, 219 KB comprimidos en total), 25 pruebas y dos pruebas de humo (visor y web; la web corre sin internet).
 Ahora: el diseño de la vista pública está cerrado en lo esencial y se construye por fases (hoja de ruta en
 `docs/DECISIONS.md`): hechas la fase 1 (datos) y la fase 2 (web mínima en `web/`: inicio, mapa con selector de ruta y ficha
-de paradero, con mapa base propio de Protomaps desde el 2026-11-27); hecha la fase 3 de votos con valores de ejemplo en la ficha (`web/js/votes.js`; categorías provisionales); «Tu trayecto» espera los datos de colonias; sigue la fase 4 (features de análisis) o la 5 (servidor de votos). Falta diseñar los
+de paradero, con mapa base propio de Protomaps desde el 2026-11-27); hecha la fase 3 de votos con valores de ejemplo en la ficha (`web/js/votes.js`; categorías provisionales); hecho «Tu trayecto» **genérico** (`web/trayecto.html`: hasta 3 rutas, tarjeta PNG con colonias aproximadas de OpenStreetMap; sin frases, sin enlace y sin diseño visual definido); sigue la fase 4 (features de análisis) o la 5 (servidor de votos). Falta diseñar los
 4 features de análisis. Pendientes: soporte táctil del visor de análisis (al final, no olvidar),
 conciliar 174/117/205 rutas, nombres de calle.
 Estado completo en `docs/ADDENDUM_2026-11-13.md`; decisiones en `docs/DECISIONS.md`.

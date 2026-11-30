@@ -18,5 +18,15 @@ export const VOTE_CATEGORIES = [
 export const VOTE_TOP = 3;                 // categorías que se muestran en la ficha
 export const VOTE_MAX_STOPS_PER_ROUTE = 10;  // paraderos en los que una persona puede votar con una misma ruta
 
+// «Tu trayecto». La tarjeta no lleva enlace hasta tener dominio (SITE_URL vacío = sin enlace). El aspecto de la
+// tarjeta (colores y tipografía) vive solo en TRIP_THEME: hoy es genérico, el diseño visual aún no está definido.
+export const TRIP_MAX_ROUTES = 3;
+export const TRIP_CARD_COLONIAS = 8;
+export const SITE_URL = '';
+export const TRIP_THEME = {
+  bg: '#f6f5f2', ink: '#1b1f23', muted: '#596168', frame: '#d6d3cb', accent: '#0a6c5b',
+  font: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+};
+
 // Vista inicial: Mérida y su zona conurbada. En pantallas angostas se aleja un poco más.
 export const MERIDA = { center: [-89.62, 20.97], zoom: 11.3, zoomNarrow: 10.2 };

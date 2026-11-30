@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Tu trayecto · Vanyven</title>
+<meta name="description" content="Elige hasta 3 rutas del Va y Ven de Mérida y crea una tarjeta para compartir.">
+<link rel="stylesheet" href="css/vanyven.css">
+<script type="module" src="js/trayecto.js"></script>
+</head>
+<body class="trip-page">
+<header class="topbar">
+  <a class="brand" href="./">Vanyven</a>
+  <div class="selector">
+    <span id="swatch" class="swatch" hidden></span>
+    <input id="route-input" type="text" role="combobox" aria-expanded="false" aria-controls="route-list"
+      aria-autocomplete="list" aria-label="Buscar ruta por número o nombre" placeholder="Agregar ruta: número o nombre"
+      autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <button id="route-clear" type="button" aria-label="Quitar la ruta" hidden>×</button>
+    <ul id="route-list" role="listbox" aria-label="Rutas" hidden></ul>
+  </div>
+</header>
+
+<main class="trip">
+  <h1>Tu trayecto</h1>
+  <p class="lead">Elige hasta 3 rutas y crea una tarjeta para compartir.</p>
+  <p id="trip-status" class="trip-status" role="status"></p>
+  <p id="trip-empty" class="muted">Aún no elegiste ninguna ruta.</p>
+  <ul id="trip-routes" class="trip-routes" aria-label="Rutas elegidas"></ul>
+
+  <figure id="trip-card" class="trip-card" hidden>
+    <canvas id="trip-canvas" width="1080" height="1350" role="img" aria-label="Tarjeta de tu trayecto"></canvas>
+  </figure>
+  <button id="trip-save" class="trip-save" type="button" disabled>Compartir o guardar imagen</button>
+
+  <section id="trip-colonias-box" hidden>
+    <h2>Algunas de las colonias que recorren tus rutas</h2>
+    <p id="trip-colonias"></p>
+    <p class="small muted">Son aproximadas: salen de OpenStreetMap y pueden faltar colonias.</p>
+  </section>
+
+  <section class="notice" aria-labelledby="privacy-title">
+    <h2 id="privacy-title">Tu privacidad</h2>
+    <p>Vanyven no recopila datos sobre cómo usas el transporte público: ni qué rutas tomas, ni de dónde a dónde, ni a qué hora. Las rutas de "Tu trayecto" se quedan en tu navegador.</p>
+  </section>
+</main>
+<footer class="credits">
+  <p>Vanyven no pertenece ni está afiliado a la ATY, a ningún gobierno ni a ningún partido político. Rutas: ATY (GTFS), solo servicio de día hábil. Colonias y mapa: © OpenStreetMap contributors, Protomaps.</p>
+</footer>
+</body>
+</html>

@@ -249,6 +249,15 @@ def test_public_simplify_drops_a_1m_wiggle_keeps_ends_and_a_real_bend():
     assert len(out["b"]) == 3 and out["b"][0] == [x, y] and out["b"][-1] == [end, y]
 
 
+def test_public_card_outline_drops_a_40m_bend_but_keeps_a_200m_one():
+    x, y, m = -89.62, 20.97, 9e-6
+    small = LineString([(x, y), (x + 0.001, y + 40 * m), (x + 0.002, y)])
+    big = LineString([(x, y), (x + 0.001, y + 200 * m), (x + 0.002, y)])
+    out = public_data.simplify_lines(gpd.GeoSeries([small, big], index=["s", "b"], crs=4326),
+                                     public_data.CARD_SIMPLIFY_M)
+    assert len(out["s"]) == 2 and len(out["b"]) == 3
+
+
 def test_serve_parses_one_byte_range_and_rejects_the_rest():
     assert serve.parse_range("", 100) is None
     assert serve.parse_range("bytes=0-9", 100) == (0, 9)
