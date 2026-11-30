@@ -8,7 +8,8 @@ igual en los dos sentidos; cada sentido se describe por su último paradero.
 
 Salida (no se versiona; ``data/processed/`` está ignorado):
 - ``public/index.json``: ``[[ruta, nombre, color], ...]`` en orden numérico.
-- ``public/shapes.json``: ``{ruta: [[lon, lat], ...]}``, un sentido por ruta, simplificado a 80 m.
+- ``public/shapes.json``: ``{ruta: [trazo, ...]}``, todos los sentidos de cada ruta (en un circuito
+  cada sentido es una mitad del anillo), simplificados a 80 m.
   Dibuja la tarjeta de «Tu trayecto»: se pide completo siempre, así elegir una ruta no genera
   ninguna petición (las rutas de la persona se quedan en su navegador).
 - ``public/routes/<ruta>.json``: ``{"route", "name", "color", "directions": [{"direction_id",
@@ -126,7 +127,7 @@ def build() -> Path:
         old.unlink()
     dump = lambda obj: json.dumps(obj, separators=(",", ":"), ensure_ascii=False)  # noqa: E731
     bases = gtfs.sorted_routes(best["base_route"]).split(",")
-    first_line = {}
+    card_lines = {}
     for base in bases:
         directions = [
             {
@@ -136,7 +137,7 @@ def build() -> Path:
             }
             for r in best[best["base_route"] == base].sort_values("direction_id").itertuples()
         ]
-        first_line[base] = directions[0]["line"]
+        card_lines.update({f"{base}/{i}": LineString(d["line"]) for i, d in enumerate(directions)})
         payload = {
             "route": base,
             "name": info.at[base, "route_long_name"],
@@ -144,8 +145,8 @@ def build() -> Path:
             "directions": directions,
         }
         (routes_dir / f"{base}.json").write_text(dump(payload), encoding="utf-8")
-    outline = gpd.GeoSeries({b: LineString(first_line[b]) for b in bases}, crs=4326)
-    card = simplify_lines(outline, CARD_SIMPLIFY_M)
+    simple = simplify_lines(gpd.GeoSeries(card_lines, crs=4326), CARD_SIMPLIFY_M)
+    card = {b: [v for k, v in simple.items() if k.split("/")[0] == b] for b in bases}
     (OUT_DIR / "shapes.json").write_text(dump(card), encoding="utf-8")
     index = [[b, info.at[b, "route_long_name"], info.at[b, "route_color"]] for b in bases]
     (OUT_DIR / "index.json").write_text(dump(index), encoding="utf-8")

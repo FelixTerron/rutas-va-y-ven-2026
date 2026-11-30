@@ -30,3 +30,6 @@ export const TRIP_THEME = {
 
 // Vista inicial: Mérida y su zona conurbada. En pantallas angostas se aleja un poco más.
 export const MERIDA = { center: [-89.62, 20.97], zoom: 11.3, zoomNarrow: 10.2 };
+
+// Frase de PRUEBA para ver cómo queda la tarjeta; las definitivas las escribe el usuario (y pueden variar por trayecto).
+export const TRIP_TEST_PHRASE = 'Tu ciudad no se ve igual desde la ventana de un camión.';

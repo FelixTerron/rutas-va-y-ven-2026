@@ -27,8 +27,9 @@ h1, h2, h3, p { margin: 0; }
   background: var(--accent); color: #fff; min-height: 44px;
 }
 .big-link strong { font-size: 1.3rem; }
-.notice { padding: 14px 16px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
-.notice h2 { font-size: 1rem; margin-bottom: 4px; }
+/* Avisos: discretos (texto pequeño y apagado, sin caja) pero legibles; el texto es el aprobado */
+.notice { padding: 0 2px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.notice h2 { font-size: 13px; font-weight: 600; margin-bottom: 2px; }
 .home-page .credits { max-width: 560px; margin: 0 auto; border-top: 0; background: none; }
 
 /* Tu trayecto: página que se desplaza (a diferencia del mapa) */

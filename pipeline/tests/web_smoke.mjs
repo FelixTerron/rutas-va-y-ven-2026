@@ -16,7 +16,7 @@ import { openChrome, sleep } from './cdp.mjs';
 import { filterRoutes, normalize } from '../../web/js/search.js';
 import { isRouteNumber, safeColor, textOn } from '../../web/js/util.js';
 import { createVotes, sampleCounts, topCategories } from '../../web/js/votes.js';
-import { VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE, VOTE_TOP, TRIP_MAX_ROUTES, TRIP_CARD_COLONIAS } from '../../web/js/config.js';
+import { VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE, VOTE_TOP, TRIP_MAX_ROUTES, TRIP_CARD_COLONIAS, SITE_URL } from '../../web/js/config.js';
 import { fitLines, pickColonias, wrapText } from '../../web/js/trip.js';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -189,6 +189,29 @@ try {
       const hits = await ev(`(()=>{const c=document.getElementById("trip-canvas"),d=c.getContext("2d").getImageData(0,360,c.width,560).data,want=${JSON.stringify(colors)},n=want.map(()=>0);
         for(let i=0;i<d.length;i+=4*3){const k=want.indexOf(d[i]+","+d[i+1]+","+d[i+2]);if(k>=0)n[k]++}return n})()`);
       check(hits.every(n => n > 100), 'trayecto: la tarjeta dibuja cada ruta con su color', hits.join('/'));
+      // La frase va junto al mapa; el renglón verde del pie solo existe si hay SITE_URL (hoy vacío)
+      const footInk = await ev(`(()=>{const c=document.getElementById("trip-canvas"),d=c.getContext("2d").getImageData(0,1300,c.width,50).data;let n=0;
+        for(let i=0;i<d.length;i+=4)if(d[i]===10&&d[i+1]===108&&d[i+2]===91)n++;return n})()`);
+      check(SITE_URL !== '' || footInk === 0, 'trayecto: sin SITE_URL la tarjeta no dibuja ningún enlace al pie', String(footInk));
+      // Con enlace, el pie (independencia, fuentes y enlace) cabe: nada toca la última fila y el enlace sí se dibuja
+      const foot = await ev(`(async()=>{const {drawCard}=await import('./js/trip-card.js'),{TRIP_THEME}=await import('./js/config.js'),
+        c=document.createElement('canvas');drawCard(c,{routes:[{num:'1',color:'FFA545'}],lines:[[]],colonias:['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','AA','BB','CC','DD'],phrase:'Una frase de prueba que ocupa dos renglones completos para ver el peor caso del diseño.'},TRIP_THEME,'vanyven.example');
+        const row=y=>{const d=c.getContext('2d').getImageData(0,y,c.width,1).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]!==246||d[i+1]!==245||d[i+2]!==242)n++;return n};
+        let link=0;for(let y=1290;y<1350;y++)link+=row(y);return [link,row(1349)]})()`);
+      check(foot[0] > 100 && foot[1] === 0, 'trayecto: con enlace y el peor caso de texto, el pie cabe en la tarjeta (el enlace no se corta)', foot.join(' / '));
+      // Circuitos: cada sentido es una mitad del anillo; la tarjeta debe dibujar las dos y cerrar el circuito
+      const pub = f => readFile(join(root, 'data/processed/public', f), 'utf8').then(JSON.parse);
+      const [shapesFile, indexFile] = await Promise.all([pub('shapes.json'), pub('index.json')]);
+      const rings = indexFile.filter(r => /^Circuito/.test(r[1])).map(r => r[0]);
+      const gap = n => { const [a, b] = shapesFile[n]; return Math.hypot((a.at(-1)[0] - b[0][0]) * 105000, (a.at(-1)[1] - b[0][1]) * 111000); };
+      check(rings.length > 0 && rings.every(n => shapesFile[n].length === 2 && gap(n) < 100), 'trayecto: los circuitos traen sus dos mitades y la segunda arranca donde acaba la primera', rings.join(','));
+      // un trazo horizontal abajo y otro vertical a la derecha: solo el segundo llega a la parte alta del recuadro
+      const ink = await ev(`(async()=>{const {drawCard}=await import('./js/trip-card.js'),{TRIP_THEME}=await import('./js/config.js'),
+        low=[[-89.7,20.9],[-89.5,20.9]],tall=[[-89.5,20.9],[-89.5,21.1]],count=lines=>{
+        const c=document.createElement('canvas');drawCard(c,{routes:[{num:'1',color:'FFA545'}],lines:[lines],colonias:[]},TRIP_THEME);
+        const d=c.getContext('2d').getImageData(0,360,c.width,200).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]===255&&d[i+1]===165&&d[i+2]===69)n++;return n};
+        return [count([low,tall]),count([low])]})()`);
+      check(ink[0] > 100 && ink[1] === 0, 'trayecto: la tarjeta dibuja todos los trazos de la ruta, no solo el primero', ink.join(' vs '));
       const png = await ev('vanyven.trip.blob().then(b=>b?[b.size,b.type]:null)');
       check(!!png && png[1] === 'image/png' && png[0] > 20_000 && png[0] < 2_000_000, 'trayecto: la imagen para compartir sale como PNG', png?.join(' '));
       check(!(await ev('document.getElementById("trip-save").disabled')) && await ev('document.getElementById("trip-save").getBoundingClientRect().height>=44'), 'trayecto: el botón de compartir se activa y mide al menos 44 px');

@@ -2,7 +2,7 @@
 // Privacidad: elegir una ruta NO pide nada al servidor. Se cargan siempre los mismos tres archivos
 // (rutas, siluetas y colonias de todas) y todo lo demás pasa en el navegador; tampoco se escribe la
 // elección en la dirección de la página.
-import { DATA_BASE, TRIP_MAX_ROUTES, TRIP_CARD_COLONIAS, SITE_URL, TRIP_THEME } from './config.js';
+import { DATA_BASE, TRIP_MAX_ROUTES, TRIP_CARD_COLONIAS, SITE_URL, TRIP_THEME, TRIP_TEST_PHRASE } from './config.js';
 import { isRouteNumber, safeColor, textOn } from './util.js';
 import { createSelector } from './selector.js';
 import { pickColonias } from './trip.js';
@@ -83,8 +83,9 @@ async function main() {
     const canvas = $('trip-canvas');
     drawCard(canvas, {
       routes: chosen.map(n => ({ num: n, color: info.get(n)[2] })),
-      lines: chosen.map(n => shapes[n] ?? []),
+      lines: chosen.map(n => shapes[n] ?? []),  // cada ruta: lista de trazos (uno por sentido)
       colonias: names,
+      phrase: TRIP_TEST_PHRASE,
     }, TRIP_THEME, SITE_URL);
     canvas.setAttribute('aria-label', `Tarjeta de tu trayecto: rutas ${chosen.join(', ')}${names.length ? `; algunas colonias: ${names.join(', ')}` : ''}.`);
     blobReady = new Promise(ok => canvas.toBlob(ok, 'image/png'));  // lista antes del toque: el celular exige que compartir sea inmediato

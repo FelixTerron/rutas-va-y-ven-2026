@@ -16,10 +16,10 @@ function roundRect(g, x, y, w, h, r) {
 }
 
 /**
- * ``trip``: ``{ routes: [{num, color}], lines: [[[lon, lat], ...] por ruta], colonias: [nombre] }``.
+ * ``trip``: ``{ routes: [{num, color}], lines: [[trazo, ...] por ruta; trazo = [[lon, lat], ...]], colonias: [nombre], phrase?: texto }``.
  * ``theme``: colores y tipografía (config.js). ``siteUrl``: enlace de la página, o '' para no ponerlo.
  */
-export function drawCard(canvas, { routes, lines, colonias }, theme, siteUrl = '') {
+export function drawCard(canvas, { routes, lines, colonias, phrase = '' }, theme, siteUrl = '') {
   canvas.width = CARD.w;
   canvas.height = CARD.h;
   const g = canvas.getContext('2d');
@@ -47,33 +47,35 @@ export function drawCard(canvas, { routes, lines, colonias }, theme, siteUrl = '
     text(r.num, x + 75, 296, 48, textOn(color), 700, 'center');
   });
 
-  const frame = { x: SIDE, y: 360, w: CARD.w - 2 * SIDE, h: 560 };  // la silueta de las rutas
+  const frame = { x: SIDE, y: 360, w: CARD.w - 2 * SIDE, h: 440 };  // la silueta de las rutas
   roundRect(g, frame.x, frame.y, frame.w, frame.h, 24);
   g.fillStyle = '#ffffff';
   g.fill();
   g.lineWidth = 3;
   g.strokeStyle = theme.frame;
   g.stroke();
-  const fitted = fitLines(lines, { x: frame.x + 50, y: frame.y + 50, w: frame.w - 100, h: frame.h - 100 });
+  const strokes = lines.flatMap((ls, i) => ls.map(pts => ({ pts, color: safeColor(routes[i].color) })));
+  const fitted = fitLines(strokes.map(s => s.pts), { x: frame.x + 50, y: frame.y + 50, w: frame.w - 100, h: frame.h - 100 });
   g.lineCap = g.lineJoin = 'round';
   fitted.forEach((pts, i) => {
     if (pts.length < 2) return;
     g.beginPath();
     pts.forEach(([px, py], j) => (j ? g.lineTo(px, py) : g.moveTo(px, py)));
-    for (const [width, color] of [[20, '#ffffff'], [11, safeColor(routes[i].color)]]) {
+    for (const [width, color] of [[20, '#ffffff'], [11, strokes[i].color]]) {
       g.lineWidth = width;
       g.strokeStyle = color;
       g.stroke();
     }
   });
 
-  let y = 990;
+  let y = 870;
+  if (phrase) y = paragraph(phrase, y, 46, theme.ink, 56, 2, 700) + 24;
   if (colonias.length) {
-    y = paragraph('Algunas de las colonias que recorren tus rutas', y, 34, theme.muted, 44, 2, 600);
-    y = paragraph(colonias.join(' · '), y + 14, 40, theme.ink, 54, 3);
+    y = paragraph('Algunas de las colonias que recorren tus rutas', y, 30, theme.muted, 40, 2, 600);
+    y = paragraph(colonias.join(' · '), y + 8, 36, theme.ink, 48, 3);
   }
 
-  let fy = 1210;  // pie: independencia y fuentes (siempre)
+  let fy = 1222;  // pie: independencia y fuentes (siempre); con enlace, termina antes de 1350
   fy = paragraph('Vanyven no pertenece ni está afiliado a la ATY, a ningún gobierno ni a ningún partido político.', fy, 26, theme.muted, 34, 2);
   fy = paragraph('Rutas: ATY (GTFS). Colonias y mapa: © OpenStreetMap contributors.', fy + 4, 26, theme.muted, 34, 1);
   if (siteUrl) text(siteUrl, SIDE, fy + 8, 28, theme.accent, 700);
