@@ -15,6 +15,8 @@ import { gzipSync } from 'node:zlib';
 import { openChrome, sleep } from './cdp.mjs';
 import { filterRoutes, normalize } from '../../web/js/search.js';
 import { isRouteNumber, safeColor, textOn } from '../../web/js/util.js';
+import { createVotes, sampleCounts, topCategories } from '../../web/js/votes.js';
+import { VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE, VOTE_TOP } from '../../web/js/config.js';
 
 const root = resolve(import.meta.dirname, '../..');
 const HOME_BUDGET_KB = 150;  // la página de inicio (sin mapa), comprimida; propuesta de diseño, ver DECISIONS.md
@@ -63,6 +65,42 @@ try {
   check(safeColor('DB3A2F') === '#DB3A2F' && safeColor('red;x') === '#555555', 'safeColor rechaza lo que no es un color hexadecimal');
   check(isRouteNumber('10') && !isRouteNumber('../x') && !isRouteNumber('1a') && !isRouteNumber(10), 'isRouteNumber solo acepta dígitos');
   check(textOn('#ffffff') === '#111111' && textOn('#000000') === '#ffffff', 'textOn elige el texto con más contraste');
+
+  // --- Votos: reglas puras (sin navegador)
+  const cats = ['a', 'b', 'c', 'd', 'e'].map(key => ({ key, label: key.toUpperCase() }));
+  check(topCategories({ a: 5, b: 5, c: 1, d: 9, e: 0 }, cats, 3).map(c => c.key).join() === 'd,a,b', 'votos: salen las 3 más votadas (empate: manda el orden de la lista)');
+  check(topCategories({ a: 0, b: 0 }, cats, 3).length === 0 && topCategories({}, cats, 3).length === 0, 'votos: nunca sale una categoría con 0 votos (ni hay sección sin votos)');
+  check(topCategories({ a: 2, b: 1 }, cats, 3).length === 2, 'votos: con menos de 3 categorías con votos salen solo esas');
+  const samples = Array.from({ length: 300 }, (_, i) => sampleCounts(String(i), VOTE_CATEGORIES));
+  const nonzero = s => Object.values(s).filter(n => n > 0).length;
+  check(samples.some(s => nonzero(s) === 0) && samples.some(s => nonzero(s) > VOTE_TOP) && samples.some(s => nonzero(s) > 0 && nonzero(s) <= VOTE_TOP) && samples.every(s => Object.values(s).every(n => Number.isInteger(n) && n >= 0)),
+    'votos de ejemplo: hay paraderos sin votos, con pocas y con más de 3 categorías; sin negativos');
+  check(JSON.stringify(sampleCounts('179', VOTE_CATEGORIES)) === JSON.stringify(sampleCounts('179', VOTE_CATEGORIES)), 'votos de ejemplo: no cambian entre cargas');
+  const memory = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), m }; };
+  const mk = (storage, max = 2) => createVotes({ categories: cats, maxPerRoute: max, storage });
+  const st = memory(), v = mk(st);
+  const before = (await v.counts('1')).a ?? 0;
+  v.toggle('1', 'a', '10');
+  const afterOn = (await v.counts('1')).a;
+  v.toggle('1', 'a', '10');
+  const afterOff = (await v.counts('1')).a ?? 0;
+  v.toggle('1', 'a', '10');
+  check(afterOn === before + 1 && afterOff === before && (await v.counts('1')).a === before + 1, 'votos: tocar alterna (suma, resta, suma)');
+  check(mk(st).has('1', 'a') && !mk(st).has('1', 'b'), 'votos: lo que votaste se recuerda al recargar (almacenamiento)');
+  v.toggle('2', 'a', '10');
+  check(v.toggle('3', 'a', '10').reason === 'limit', 'votos: el tope por ruta bloquea un paradero nuevo (con tope 2)');
+  check(v.toggle('2', 'b', '10').ok && v.has('2', 'b'), 'votos: en un paradero ya votado se pueden votar más categorías aunque se llegó al tope');
+  check(v.toggle('3', 'a', '11').ok, 'votos: el cupo es por ruta (otra ruta aún tiene cupo)');
+  v.toggle('2', 'a', '10'); v.toggle('2', 'b', '10');  // retira todos los votos del paradero 2: libera su cupo
+  check(v.toggle('4', 'a', '10').ok, 'votos: retirar todos los votos de un paradero libera su cupo de la ruta');
+  check(v.toggle('9', 'a', null).reason === 'noroute' && v.toggle('9', 'zzz', '10').reason === 'unknown', 'votos: sin ruta o con categoría inventada no se vota');
+  const dirty = memory();
+  dirty.setItem('vanyven.votos.v1', JSON.stringify({ 5: { route: '../x', cats: ['a'] }, 6: { route: '10', cats: ['zzz'] }, 7: 'x', 8: { route: '10', cats: ['a', 'a', 'q'] } }));
+  const vd = mk(dirty);
+  check(!vd.has('5', 'a') && !vd.has('6', 'zzz') && vd.has('8', 'a'), 'votos: lo guardado se valida (ruta inválida y categorías desconocidas se descartan)');
+  const broken = memory(); broken.setItem('vanyven.votos.v1', '{no es json');
+  check(!mk(broken).has('1', 'a') && mk({ getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); } }).toggle('1', 'a', '10').ok && mk(undefined).toggle('1', 'a', '10').ok,
+    'votos: con almacenamiento dañado, bloqueado o ausente no falla (vale en esta visita)');
 
   chrome = await openChrome({ captureLog: true });
   const { send, ev, jsErrors } = chrome;
@@ -178,8 +216,53 @@ try {
       check(await ev(`(()=>{const r=document.getElementById("stop-card").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()`), 'ficha: cabe dentro de la pantalla');
       check(await apart('#stop-card', '.maplibregl-ctrl-attrib') && await apart('#stop-card', '.maplibregl-ctrl-zoom-in'), 'ficha: no tapa la atribución ni el zoom del mapa');
 
+
+      // Votos de la ficha (con conteos de ejemplo)
+      await ev('localStorage.clear()');
+      await waitFor('document.getElementById("card-note").textContent!==""', 'conteos de la ficha');
+      const topKeys = async () => ev('[...document.querySelectorAll("#card-top li")].map(li=>li.firstChild.textContent+"|"+li.lastChild.textContent)');
+      const wantTop = counts => topCategories(counts, VOTE_CATEGORIES, VOTE_TOP).map(c => `${c.label}|${c.n}`);
+      const sampleA = sampleCounts(a[0], VOTE_CATEGORIES);
+      check(await visible('#card-sample') && /Datos de ejemplo/.test(await ev('document.getElementById("card-sample").innerText')), 'votos: la ficha marca «Datos de ejemplo»');
+      check(JSON.stringify(await topKeys()) === JSON.stringify(wantTop(sampleA)), 'votos: la ficha muestra las categorías más votadas con su conteo', (await topKeys()).join(' / '));
+      const shown = await topKeys();
+      check(shown.length <= VOTE_TOP && shown.every(s => +s.split('|')[1] > 0), `votos: la ficha muestra a lo más ${VOTE_TOP} categorías y ninguna con 0`);
+      check(await visible('#card-people') === (shown.length > 0) && await visible('#card-note') === (shown.length > 0)
+        && (shown.length === 0 || /no significa que no exista \(solo se muestran las 3 categorías más votadas\)/.test(await ev('document.getElementById("card-note").innerText'))),
+        'votos: la sección y el aviso «no significa que no exista» salen solo si hay votos');
+      check(!(await visible('#card-vote')) && await ev('document.getElementById("vote-toggle").getAttribute("aria-expanded")') === 'false', 'votos: las categorías empiezan ocultas');
+      await ev('document.getElementById("vote-toggle").click()');
+      check(await visible('#card-vote') && await ev('document.getElementById("vote-toggle").getAttribute("aria-expanded")') === 'true', '«¿Qué ves aquí?» despliega las categorías para votar');
+      check(/Vanyven no recopila datos sobre cómo usas el transporte público: ni qué rutas tomas, ni de dónde a dónde, ni a qué hora\. En este navegador solo se guarda qué marcaste/.test(await ev('document.getElementById("card-vote").innerText')), 'votos: al desplegar se muestra el aviso de privacidad aprobado');
+      check(await ev('document.querySelectorAll("#vote-list button").length') === VOTE_CATEGORIES.length && await ev('[...document.querySelectorAll("#vote-list button, #vote-toggle")].every(b=>b.getBoundingClientRect().height>=44)'),
+        'votos: un botón por categoría y todos miden al menos 44 px');
+      check(await ev(`(()=>{const r=document.getElementById("stop-card").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})()`)
+        && await apart('#stop-card', '.maplibregl-ctrl-attrib') && await apart('#stop-card', '.maplibregl-ctrl-zoom-in'), 'votos: con las categorías desplegadas la ficha cabe y no tapa la atribución ni el zoom');
+      const k0 = VOTE_CATEGORIES[0].key, btn0 = `document.querySelector('#vote-list button[data-key="${k0}"]')`;
+      const mineOf = () => ev('JSON.parse(localStorage.getItem("vanyven.votos.v1")??"{}")');
+      await ev(`${btn0}.click()`); await sleep(150);
+      const plus = { ...sampleA, [k0]: (sampleA[k0] ?? 0) + 1 };
+      check(await ev(`${btn0}.getAttribute("aria-pressed")`) === 'true' && JSON.stringify(await topKeys()) === JSON.stringify(wantTop(plus)), 'votos: el primer toque suma uno y marca el botón');
+      check(JSON.stringify((await mineOf())[a[0]]) === JSON.stringify({ route, cats: [k0] }), 'votos: en el navegador solo se guarda qué marcaste y con qué ruta', JSON.stringify(await mineOf()));
+      await ev(`${btn0}.click()`); await sleep(150);
+      check(await ev(`${btn0}.getAttribute("aria-pressed")`) === 'false' && JSON.stringify(await topKeys()) === JSON.stringify(wantTop(sampleA)) && !(a[0] in await mineOf()), 'votos: el segundo toque resta y deja de guardar el voto');
+      // Tope de la ruta: 10 paraderos ya votados con esta ruta -> uno nuevo no puede votar, y al liberar uno sí
+      for (let i = 1; i <= VOTE_MAX_STOPS_PER_ROUTE; i++) await ev(`vanyven.votes.toggle("L${i}", ${JSON.stringify(k0)}, ${JSON.stringify(route)})`);
+      await ev(`${btn0}.click()`); await sleep(150);
+      check(await ev(`${btn0}.getAttribute("aria-pressed")`) === 'false' && new RegExp(`Ya votaste en ${VOTE_MAX_STOPS_PER_ROUTE} paraderos de la ruta ${route}`).test(await ev('document.getElementById("vote-msg").innerText')), 'votos: con 10 paraderos votados en la ruta, uno nuevo no vota y se explica por qué');
+      await ev(`vanyven.votes.toggle("L1", ${JSON.stringify(k0)}, ${JSON.stringify(route)})`);
+      await ev(`${btn0}.click()`); await sleep(150);
+      check(await ev(`${btn0}.getAttribute("aria-pressed")`) === 'true' && (await ev('document.getElementById("vote-msg").innerText')) === '', 'votos: al liberar un paradero de la ruta ya se puede votar');
+      await ev('document.getElementById("vote-toggle").click()');  // se pliega para no tapar el mapa en las pruebas que siguen
+      await ev('localStorage.clear()');
+
       await focusOn(b);
-      await tapCenter();
+      // la ficha abierta tapa la mitad de abajo del mapa: se sube el paradero para tocarlo por encima de ella
+      await ev('vanyven.map.panBy([0, 150], { animate: false })'); await sleep(300);
+      const bPx = await ev(`(()=>{const p=vanyven.map.project([${b[2]},${b[1]}]);return [p.x,p.y]})()`);
+      const cardTop = await ev('document.getElementById("stop-card").getBoundingClientRect().top - document.getElementById("map").getBoundingClientRect().top');
+      check(bPx[1] > 20 && bPx[1] < cardTop - 20, 'prueba: el segundo paradero queda a la vista, por encima de la ficha abierta', `y=${Math.round(bPx[1])}, ficha desde ${Math.round(cardTop)}`);
+      await tap(rect[0] + bPx[0] + 6, rect[1] + bPx[1] + 6);
       await waitFor(`document.getElementById("card-id").innerText==="Paradero n.º ${b[0]}"`, 'segunda ficha');
       check(await ev('[...document.querySelectorAll(".stop-card")].filter(e=>!e.hidden).length') === 1, 'ficha: solo hay una abierta a la vez');
       px = await stopsPx();

@@ -34,6 +34,18 @@
     <p id="card-id" class="muted"></p>
     <h3>Rutas que pasan</h3>
     <ul id="card-routes" class="chips"></ul>
+    <p id="card-sample" class="sample" hidden>Datos de ejemplo</p>
+    <section id="card-people" aria-labelledby="card-people-h" hidden>
+      <h3 id="card-people-h">Lo que dice la gente</h3>
+      <ul id="card-top" class="tops"></ul>
+      <p id="card-note" class="small muted"></p>
+    </section>
+    <button id="vote-toggle" class="vote-toggle" type="button" aria-expanded="false" aria-controls="card-vote">¿Qué ves aquí?</button>
+    <div id="card-vote" hidden>
+      <p class="small muted">Vanyven no recopila datos sobre cómo usas el transporte público: ni qué rutas tomas, ni de dónde a dónde, ni a qué hora. En este navegador solo se guarda qué marcaste, para recordarlo.</p>
+      <ul id="vote-list" class="votes"></ul>
+      <p id="vote-msg" class="small" role="status"></p>
+    </div>
   </aside>
 </div>
 

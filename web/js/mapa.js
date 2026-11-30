@@ -1,8 +1,9 @@
 // Página del mapa: el mapa empieza vacío; al elegir una ruta se dibujan sus dos sentidos y sus paraderos.
-import { DATA_BASE, MERIDA, BASEMAP_DIR } from './config.js';
+import { DATA_BASE, MERIDA, BASEMAP_DIR, VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE } from './config.js';
 import { isRouteNumber, safeColor } from './util.js';
 import { createSelector } from './selector.js';
 import { createCard } from './card.js';
+import { createVotes } from './votes.js';
 
 const $ = id => document.getElementById(id);
 const hint = $('hint'), statusEl = $('status');
@@ -75,11 +76,14 @@ async function main() {
   }
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
-  window.vanyven = { map };  // para la prueba de humo (pipeline/tests/web_smoke.mjs)
+  let storage;
+  try { storage = localStorage; } catch { /* bloqueado: los votos valen solo en esta visita */ }
+  const votes = createVotes({ categories: VOTE_CATEGORIES, maxPerRoute: VOTE_MAX_STOPS_PER_ROUTE, storage });
+  window.vanyven = { map, votes };  // para la prueba de humo (pipeline/tests/web_smoke.mjs)
   const loaded = new Promise(r => map.once('load', r));
   map.on('error', e => { if (!map.isStyleLoaded()) say(statusEl, 'No se pudo cargar el mapa base. Revisa tu conexión.'); console.error(e.error?.message); });
 
-  const card = createCard(routeInfo, num => select(num, openStopId));
+  const card = createCard(routeInfo, num => select(num, openStopId), votes);
   let openStopId = null;
   // El selector se puede usar mientras el mapa base carga; las capas aún no existen, así que se espera.
   const selector = createSelector(index, { onSelect: num => loaded.then(() => select(num)), onClear: () => loaded.then(clearRoute) });
@@ -112,10 +116,14 @@ async function main() {
     openStopId = id;
     card.show(s, current?.route);
     map.getSource('stop-selected').setData({ type: 'Feature', geometry: { type: 'Point', coordinates: s.lonlat }, properties: {} });
-    // si la ficha tapa el paradero, se desplaza el mapa lo justo para dejarlo a la vista
+    revealStop(s);
+  }
+  // si la ficha tapa el paradero, se desplaza el mapa lo justo para dejarlo a la vista
+  function revealStop(s) {
     const covered = map.project(s.lonlat).y > map.getContainer().clientHeight - card.root.offsetHeight - 40;
     if (covered) map.easeTo({ center: s.lonlat, offset: [0, -card.root.offsetHeight / 2], duration: reduceMotion ? 0 : 300 });
   }
+  card.root.addEventListener('resized', () => { const s = stops.get(openStopId); if (s) revealStop(s); });
   function closeStop() {
     openStopId = null;
     if (!card.root.hidden) card.hide();

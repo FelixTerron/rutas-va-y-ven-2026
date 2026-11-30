@@ -8,7 +8,8 @@ Sitio estático de **Vanyven** (vista pública): páginas HTML y módulos JavaSc
 | `mapa.html` | Mapa vacío con selector de ruta (número o nombre) y ficha de paradero. |
 | `js/config.js` | Lo que cambia al publicar: dónde están los datos y el mapa base, y la vista inicial. |
 | `js/search.js`, `js/util.js` | Funciones puras (búsqueda sin acentos, validación de colores y números de ruta). |
-| `js/selector.js`, `js/card.js`, `js/mapa.js` | Selector (combobox accesible), ficha única y mapa. |
+| `js/selector.js`, `js/card.js`, `js/mapa.js` | Selector (combobox accesible), ficha única (con votos) y mapa. |
+| `js/votes.js` | Votos por paradero: reglas (3 más votadas, alternar, tope por ruta) y almacenamiento en el navegador. Hoy con conteos de **ejemplo** (la ficha lo dice). |
 | `css/vanyven.css` | Estilos, móvil primero. |
 | `vendor/` | MapLibre GL JS y el mapa base propio en `vendor/basemap/` (**no se versionan**; se generan con los comandos de abajo). |
 
