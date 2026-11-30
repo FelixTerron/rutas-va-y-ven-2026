@@ -56,6 +56,20 @@
 | Riesgos para Vanyven | (1) Sin SLA: el mapa base puede caer o cambiar; la salida es autohospedar PMTiles (ver «Abiertas»). (2) La IP de quien abre el mapa llega a OpenFreeMap y a Cloudflare: **no la ve Vanyven**, pero el aviso de privacidad no lo dice (decisión del usuario pendiente). (3) Las pruebas de humo cargan el mapa real en cada ejecución: pocas peticiones, pero no repetirlas en bucle. (4) No leí el `LICENSE.md` del repo principal ni los archivos de sprites y glifos |
 | MapLibre GL JS | 5.24.0, copiado a `web/vendor/` (ignorado por git) con `va_y_ven.web_vendor`, que rechaza el paquete si su huella SHA-512 no coincide con la fijada |
 
+## Colonias para «Tu trayecto» (candidatas evaluadas el 2026-11-30; **ninguna adoptada**)
+
+«Tu trayecto» necesita saber qué colonias **recorre** una ruta. Lo evaluado (que no encuentre algo no prueba que no exista):
+
+| Candidata | Qué es | Lo comprobado | Licencia / riesgo |
+|---|---|---|---|
+| **OpenStreetMap** (`place=suburb/neighbourhood/quarter`) | Nombres y a veces polígonos hechos por voluntarios | Consulta a Overpass: en el recuadro de Mérida hay **206 lugares con nombre (148 puntos, 58 polígonos)**, p. ej. «Colonia Leona Vicario», «Fraccionamiento Rinconada de Chuburná». Hay cientos de colonias, así que la cobertura es **parcial** y casi toda en puntos | ODbL; ya acreditamos OSM. Sin riesgo nuevo |
+| **Capa «colonias» de `open-mexico/mexico-geojson`** (31-Yuc.geojson, 3.9 MB) | Polígonos derivados de un KML de Correos de México | **No son colonias:** la única columna es `d_codigo` (**código postal**); 640 polígonos en Yucatán, **cubren los 3,075 paraderos** sin traslapes (134 polígonos distintos). Sirven como **zonas postales**, sin nombre | El repo es MIT (solo su código). El enlace de origen en `datos.gob.mx` da 404. Un resumen de `datahub.io` dice que los shapefiles de datos.gob.mx son CC BY 4.0, pero los términos de Correos son más restrictivos: **sin aclarar** |
+| **Catálogo Nacional de Códigos Postales** (Correos de México) | Tabla de asentamientos (colonias) por código postal, sin polígonos; Excel, TXT o XML, actualizado el 2026-11-29 | Leí la página oficial | «Se proporciona en forma gratuita, **no estando permitida su comercialización, total o parcial**». Redistribuir parte en una web pública es ambiguo: **no usar sin aclararlo** |
+| **INEGI** (Marco Geoestadístico, Catálogo Único) | Estados, municipios, localidades, AGEB y manzanas | No encontré polígonos de colonias; el Catálogo Único menciona «asentamientos humanos» pero **no confirmé** que traiga polígonos | Libre uso con crédito (como el Censo) |
+| **Ayuntamiento de Mérida / IMPLAN** | Podría tener el catálogo oficial | No encontré un portal de datos abiertos ni una descarga; IMPLAN cita población por colonia en un cartel | Se puede pedir por transparencia; **no verificado** |
+
+Por decidir (usuario): ver «Tu trayecto: datos de colonias» en `DECISIONS.md`.
+
 ## Población: INEGI, Censo de Población y Vivienda 2020 (por manzana)
 
 Descargados el 2026-11-13 (directo con `curl`, sin pasar por el navegador). Públicos; **no se versionan** (`data/raw/` ignorado).

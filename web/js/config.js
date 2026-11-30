@@ -7,14 +7,13 @@ export const DATA_BASE = '../data/processed/public';
 // Mapa base propio (Protomaps, recorte de Mérida), generado por `va_y_ven.basemap`; ruta relativa a la página.
 export const BASEMAP_DIR = 'vendor/basemap';
 
-// Votos por paradero. PROVISIONAL (2026-11-27): las tres primeras las nombró el usuario; las otras dos son de
-// relleno. Hechos observables, sin juicios («seguro» queda fuera). Cambiar la lista es editar solo esto.
+// Votos por paradero. PROVISIONAL (2026-11-27): las tres primeras las nombró el usuario; «Techo contra la lluvia»
+// es de relleno (se quitó «Número del paradero visible» el 2026-11-30: al usuario no le parece útil). Hechos observables, sin juicios («seguro» queda fuera). Cambiar la lista es editar solo esto.
 export const VOTE_CATEGORIES = [
   { key: 'sombra', label: 'Sombra' },
   { key: 'sentado', label: 'Lugar para esperar sentado' },
   { key: 'luz', label: 'Iluminado' },
   { key: 'techo', label: 'Techo contra la lluvia' },
-  { key: 'numero', label: 'Número del paradero visible' },
 ];
 export const VOTE_TOP = 3;                 // categorías que se muestran en la ficha
 export const VOTE_MAX_STOPS_PER_ROUTE = 10;  // paraderos en los que una persona puede votar con una misma ruta
