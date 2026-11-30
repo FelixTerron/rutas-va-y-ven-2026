@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 from shapely.geometry import LineString, Point, box
 
-from va_y_ven import access, basemap, gtfs, population, public_data, serve, viewer
+from va_y_ven import access, basemap, colonias, gtfs, population, public_data, serve, viewer
 
 UNREACHED = access.UNREACHED_M
 
@@ -319,6 +319,37 @@ def test_serve_args_default_to_this_machine_only():
     assert serve.parse_args(["--lan"]) == (8000, True)
     assert serve.parse_args(["--lan", "9000"]) == (9000, True)
     assert serve.parse_args(["9000", "--lan"]) == (9000, True)
+
+
+def test_colonias_names_and_assignment_follow_the_documented_rules():
+    from shapely.geometry import LineString, Polygon
+
+    name = colonias.colonia_name
+    assert name("Colonia  San José Tzal") == "San José Tzal" and name("Fracc. Lourdes") == "Lourdes"
+    assert name("Manzana 115") is None and name("x") is None
+    assert name("<b>" + "a" * 80) is None  # largo: no cabe en una tarjeta
+    assert colonias.name_key("Sian Ka'an") == colonias.name_key("SIAN KAAN")
+
+    def way(*pts):
+        return {"type": "way", "role": "outer", "geometry": [{"lon": x, "lat": y} for x, y in pts]}
+
+    # relación de OpenStreetMap con el contorno partido en dos tramos: se arma un cuadrado de 1 x 1
+    halves = [way((0, 0), (1, 0), (1, 1)), way((1, 1), (0, 1), (0, 0))]
+    assert abs(colonias.shape({"type": "relation", "members": halves}).area - 1) < 1e-9
+    open_way = {"type": "way", "geometry": way((0, 0), (1, 0))["geometry"]}
+    assert colonias.shape(open_way) is None  # un contorno abierto no es un polígono
+
+    # en metros: «Uno» es un polígono de 1 km; «Dos» un punto a 3 km; «Lejos» queda a más de 800 m
+    square = Polygon([(0, 0), (1000, 0), (1000, 1000), (0, 1000)])
+    polys = gpd.GeoDataFrame({"name": ["Uno"]}, geometry=[square], crs=32616)
+    far = np.array([[3000.0, 500.0], [6000.0, 500.0]])
+    walk = LineString([(-500, 500), (4000, 500)])
+    names, gap = colonias.route_colonias([walk], polys, ["Dos", "Lejos"], far)
+    assert names == ["Uno", "Dos"]  # en el orden recorrido y sin «Lejos»
+    assert 0.3 < gap < 0.5  # lo que no tiene polígono ni punto a <= 800 m queda sin colonia
+    one = np.array([[500.0, 1500.0]])
+    same, _ = colonias.route_colonias([LineString([(500, -300), (500, 1300)])], polys, ["Uno"], one)
+    assert same == ["Uno"]  # mismo nombre por polígono y por punto: una sola vez
 
 
 if __name__ == "__main__":
