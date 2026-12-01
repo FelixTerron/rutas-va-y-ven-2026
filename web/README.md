@@ -11,6 +11,8 @@ Sitio estático de **Vanyven** (vista pública): páginas HTML y módulos JavaSc
 | `js/selector.js`, `js/card.js`, `js/mapa.js` | Selector (combobox accesible), ficha única (con votos) y mapa. |
 | `trayecto.html`, `js/trayecto.js` | «Tu trayecto»: eliges hasta 3 rutas y se arma una tarjeta (imagen) para compartir. **Elegir rutas no hace ninguna petición**: la página carga siempre `index.json`, `shapes.json` y `colonias.json`. |
 | `js/trip.js`, `js/trip-card.js` | Lógica pura de «Tu trayecto» (colonias por turnos, ajuste de siluetas, partir texto) y dibujo de la tarjeta en un canvas. El aspecto vive en `TRIP_THEME` (`config.js`). |
+| `analisis.html`, `js/analisis.js` | **Vista de análisis** (aparte de la pública; el inicio aún no enlaza a ella): eliges AGEB en el mapa (o un municipio completo) y ves población, acceso a pie, paraderos y rutas de la zona, para día hábil, sábado o domingo. Todo se suma en el navegador; lo elegido no se escribe en la dirección. Pide `data/processed/public/analysis/` (`python -m va_y_ven.analysis_data`). |
+| `js/zone.js`, `js/basemap.js` | Suma pura de los AGEB elegidos (sin DOM, probada aparte) y el estilo del mapa base propio, que comparten el mapa de rutas y el de análisis. |
 | `js/votes.js` | Votos por paradero: reglas (3 más votadas, alternar, tope por ruta) y almacenamiento en el navegador. Hoy con conteos de **ejemplo** (la ficha lo dice). |
 | `css/vanyven.css` | Estilos, móvil primero. |
 | `vendor/` | MapLibre GL JS y el mapa base propio en `vendor/basemap/` (**no se versionan**; se generan con los comandos de abajo). |
@@ -20,6 +22,7 @@ Los datos salen de `data/processed/public/` (no se versiona; ver `pipeline/va_y_
 ## Probar en local (desde la raíz del repo)
 ```bash
 PYTHONPATH=pipeline uv run python -m va_y_ven.public_data   # datos ligeros (1 s)
+PYTHONPATH=pipeline uv run python -m va_y_ven.analysis_data # AGEB y cifras por día para la vista de análisis (~20 s; necesita data/raw/inegi/)
 PYTHONPATH=pipeline uv run python -m va_y_ven.web_vendor    # MapLibre verificado por huella (una vez)
 eval "$(fnm env --shell bash)" && fnm use                   # Node (el estilo se genera con @protomaps/basemaps)
 PYTHONPATH=pipeline uv run python -m va_y_ven.basemap       # mapa base de Mérida, 6.7 MB, huellas verificadas (una vez)

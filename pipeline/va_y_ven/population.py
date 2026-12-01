@@ -40,6 +40,9 @@ BLOCKS_SHP = INEGI_DIR / "mg2020/conjunto_de_datos/31m.shp"
 MAX_SNAP_M = 150.0  # una manzana a más de esto de cualquier punto de calle no se asigna
 EDGE_REACH_M = 40.0  # calles "del borde": puntos de calle a <= esto del polígono de la manzana
 EDGES = [200, 400, 800, access.MAX_M]  # mismos cortes que el mapa de acceso; clase 4 = más lejos
+# Recipientes de 100 m (100..2000; el último, «más lejos») para los histogramas de la vista de
+# análisis: 200, 400 y 800 m son cortes de ambos, así que las sumas coinciden con las de arriba.
+FINE_EDGES = [float(m) for m in range(100, int(access.MAX_M) + 1, 100)]
 
 
 @functools.cache
@@ -62,9 +65,10 @@ def blocks() -> gpd.GeoDataFrame:
 
 
 def assign_classes(
-    centroids: np.ndarray, points: gpd.GeoDataFrame, stops: np.ndarray
+    centroids: np.ndarray, points: gpd.GeoDataFrame, stops: np.ndarray, edges: list[float] = EDGES
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Clase de acceso (0..4, como en el mapa) de cada centroide, y qué manzanas no se asignan.
+    Con otros ``edges`` hay una clase por recipiente y una última, «más lejos».
 
     ``centroids`` y ``stops``: arreglos de puntos (shapely, en metros); ``points``: salida de
     ``access.walk_access`` (puntos de calle con ``walk_m``). Devuelve ``(clase, sin_calle,
@@ -74,10 +78,10 @@ def assign_classes(
     street_pts = points.geometry.to_numpy()
     nearest = shapely.STRtree(street_pts).nearest(centroids)
     on_street = shapely.distance(centroids, street_pts[nearest]) <= MAX_SNAP_M
-    klass = np.digitize(points["walk_m"].to_numpy()[nearest], EDGES, right=True)
+    klass = np.digitize(points["walk_m"].to_numpy()[nearest], edges, right=True)
     stop_dist = shapely.distance(centroids, stops[shapely.STRtree(stops).nearest(centroids)])
     far_from_stops = stop_dist > access.KEEP_RADIUS_M  # caminando serían más de 2 km
-    klass = np.where(~on_street & far_from_stops, len(EDGES), klass)
+    klass = np.where(~on_street & far_from_stops, len(edges), klass)
     return klass, ~on_street & ~far_from_stops, on_street
 
 
@@ -104,6 +108,30 @@ def _shares(klass: np.ndarray, pob: np.ndarray, valid: np.ndarray) -> np.ndarray
     return by_class / by_class.sum() * 100
 
 
+def block_classes(
+    points: gpd.GeoDataFrame, stops: gpd.GeoDataFrame, edges: list[float] = EDGES
+) -> tuple[gpd.GeoDataFrame, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Clase de acceso de cada manzana de ``blocks()``.
+
+    Devuelve ``(manzanas, central, mejor, peor, sin_calle)``. «Central»: distancia desde el punto
+    de calle más cercano al centroide. «Mejor» y «peor»: la mejor y la peor calle del borde de la
+    manzana (la gente puede salir por cualquiera).
+    ``sin_calle`` marca las manzanas que no entran en los % (sin calle cercana en OSM).
+    ``points`` y ``stops`` en EPSG:32616.
+    """
+    b = blocks()
+    klass, no_street, on_street = assign_classes(
+        b.geometry.centroid.to_numpy(), points, stops.geometry.to_numpy(), edges
+    )
+    low, high = edge_walk(b.geometry.to_numpy(), points)
+
+    def variant(walk: np.ndarray) -> np.ndarray:  # clase con la calle del borde elegida
+        edge_class = np.digitize(walk, edges, right=True)
+        return np.where(on_street & ~np.isnan(walk), edge_class, klass)
+
+    return b, klass, variant(low), variant(high), no_street
+
+
 def population_by_class(points: gpd.GeoDataFrame, stops: gpd.GeoDataFrame) -> dict:
     """Población por clase de acceso. ``points`` y ``stops`` en EPSG:32616.
 
@@ -112,23 +140,15 @@ def population_by_class(points: gpd.GeoDataFrame, stops: gpd.GeoDataFrame) -> di
     borde optimista y pesimista), ``total`` (personas en la zona), ``no_street`` (personas sin
     calle cercana, fuera de los %) y ``blocks``.
     """
-    b = blocks()
+    b, klass, best_k, worst_k, no_street = block_classes(points, stops)
     pob = b["pob"].to_numpy()
-    klass, no_street, on_street = assign_classes(
-        b.geometry.centroid.to_numpy(), points, stops.geometry.to_numpy()
-    )
     valid = ~no_street
-    low, high = edge_walk(b.geometry.to_numpy(), points)
-
-    def variant(walk: np.ndarray) -> np.ndarray:  # clase con la calle del borde elegida
-        edge_class = np.digitize(walk, EDGES, right=True)
-        return np.where(on_street & ~np.isnan(walk), edge_class, klass)
 
     def part(share: np.ndarray, cols: slice) -> float:  # suma de las clases indicadas
         return float(share[cols].sum())
 
     base = _shares(klass, pob, valid)
-    best, worst = _shares(variant(low), pob, valid), _shares(variant(high), pob, valid)
+    best, worst = _shares(best_k, pob, valid), _shares(worst_k, pob, valid)
     le400, gt800 = slice(0, 2), slice(3, 5)
     return {
         "pct": [round(float(v), 1) for v in base],

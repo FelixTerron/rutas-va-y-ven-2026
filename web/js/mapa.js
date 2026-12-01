@@ -1,5 +1,6 @@
 // Página del mapa: el mapa empieza vacío; al elegir una ruta se dibujan sus dos sentidos y sus paraderos.
-import { DATA_BASE, MERIDA, BASEMAP_DIR, VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE } from './config.js';
+import { DATA_BASE, MERIDA, VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE } from './config.js';
+import { mapStyle } from './basemap.js';
 import { isRouteNumber, safeColor } from './util.js';
 import { createSelector } from './selector.js';
 import { createCard } from './card.js';
@@ -25,21 +26,6 @@ function chevron() {
   g.strokeStyle = '#fff'; g.lineWidth = 6; g.lineCap = 'round'; g.lineJoin = 'round';
   g.beginPath(); g.moveTo(10, 6); g.lineTo(22, 16); g.lineTo(10, 26); g.stroke();
   return g.getImageData(0, 0, s, s);
-}
-
-/** Estilo del mapa base propio: el JSON lleva marcadores @...@ en lugar de direcciones (MapLibre pide absolutas). */
-async function mapStyle() {
-  await new Promise((ok, fail) => {
-    const s = document.createElement('script');
-    s.src = `${BASEMAP_DIR}/pmtiles.js`; s.onload = ok; s.onerror = () => fail(new Error('pmtiles.js no cargó'));
-    document.head.append(s);
-  });
-  maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile);
-  const dir = new URL(BASEMAP_DIR, location.href).href;
-  const r = await fetch(`${BASEMAP_DIR}/style.json`);
-  if (!r.ok) throw new Error(`style.json: HTTP ${r.status}`);
-  return JSON.parse((await r.text()).replace('@GLYPHS@', `${dir}/fonts`).replace('@SPRITE@', `${dir}/sprites`)
-    .replace('@PMTILES@', `${dir}/merida.pmtiles`));
 }
 
 function say(el, msg) { el.textContent = msg; el.hidden = !msg; }

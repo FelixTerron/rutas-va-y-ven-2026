@@ -18,7 +18,17 @@ import numpy as np
 import pandas as pd
 from shapely.geometry import LineString, Point, box
 
-from va_y_ven import access, basemap, colonias, gtfs, population, public_data, serve, viewer
+from va_y_ven import (
+    access,
+    analysis_data,
+    basemap,
+    colonias,
+    gtfs,
+    population,
+    public_data,
+    serve,
+    viewer,
+)
 
 UNREACHED = access.UNREACHED_M
 
@@ -359,6 +369,41 @@ def test_colonias_names_and_assignment_follow_the_documented_rules():
     one = np.array([[500.0, 1500.0]])
     same, _ = colonias.route_colonias([LineString([(500, -300), (500, 1300)])], polys, ["Uno"], one)
     assert same == ["Uno"]  # mismo nombre por polígono y por punto: una sola vez
+
+
+def test_fine_distance_bins_add_up_to_the_coarse_access_classes():
+    walk = np.append(np.arange(0, 2601, 1.0), UNREACHED)
+    fine = np.digitize(walk, population.FINE_EDGES, right=True)
+    coarse = np.digitize(walk, population.EDGES, right=True)
+    # recipientes de 100 m: 0-1 = hasta 200 m, 0-3 = hasta 400, 0-7 = hasta 800, 0-19 = hasta 2000
+    assert (np.digitize(fine, [1, 3, 7, 19], right=True) == coarse).all()
+    assert len(population.FINE_EDGES) + 1 == analysis_data.N_BINS == 21
+
+
+def test_ageb_histograms_count_only_valid_blocks_and_every_ageb_appears():
+    ageb = np.array(["A", "A", "B", "B"])
+    klass, pob = np.array([0, 1, 0, 20]), np.array([10, 5, 7, 3])
+    valid = np.array([True, True, False, True])  # la manzana de 7 personas no tiene calle cercana
+    h = analysis_data.histograms(ageb, klass, pob, valid, ["A", "B", "C"])
+    assert h["A"][0] == 10 and h["A"][1] == 5 and sum(h["A"]) == 15
+    assert h["B"][20] == 3 and sum(h["B"]) == 3  # la inválida no cuenta
+    assert h["C"] == [0] * analysis_data.N_BINS  # un AGEB sin manzanas válidas sale en ceros
+
+
+def test_route_sets_ignore_border_lines_and_corner_clips_and_keep_stop_routes_apart():
+    polys = gpd.GeoDataFrame({"id": ["X", "Y"]}, crs=32616,
+                             geometry=[box(0, 0, 1000, 1000), box(1000, 0, 2000, 1000)])
+    stops = gpd.GeoDataFrame({"route_list": ["3,26", "3", "99"]}, crs=32616,
+                             geometry=[Point(500, 500), Point(1500, 500), Point(5000, 5000)])
+    lines = gpd.GeoDataFrame({"base_route": ["3", "9", "40", "7"]}, crs=32616, geometry=[
+        LineString([(-200, 500), (2200, 500)]),  # cruza X y Y, y para en los dos
+        LineString([(1000, 0), (1000, 1000)]),   # va por el borde entre X y Y: no es de ninguno
+        LineString([(500, -200), (500, 1200)]),  # cruza X sin parar
+        LineString([(-200, 800), (5, 800)]),     # solo roza la esquina de X (5 m): no cuenta
+    ])
+    out = analysis_data.route_sets(polys, stops, lines)
+    assert out["X"] == (1, ["3", "26"], ["40"])  # orden numérico, no de texto
+    assert out["Y"] == (1, ["3"], [])  # la ruta 99 está fuera de todo AGEB y no aparece
 
 
 if __name__ == "__main__":

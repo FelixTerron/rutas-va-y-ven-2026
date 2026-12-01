@@ -33,3 +33,8 @@ export const MERIDA = { center: [-89.62, 20.97], zoom: 11.3, zoomNarrow: 10.2 };
 
 // Frase de PRUEBA para ver cómo queda la tarjeta; las definitivas las escribe el usuario (y pueden variar por trayecto).
 export const TRIP_TEST_PHRASE = 'Tu ciudad no se ve igual desde la ventana de un camión.';
+
+// Vista de análisis (zona por AGEB). Los días y sus archivos salen de pipeline/va_y_ven/analysis_data.py.
+export const ANALYSIS_BASE = `${DATA_BASE}/analysis`;
+export const ANALYSIS_DAYS = [['weekday', 'Día hábil'], ['saturday', 'Sábado'], ['sunday', 'Domingo']];
+export const ZONE_COLOR = '#0a6c5b';  // relleno y contorno de la zona elegida (el verde de la web)

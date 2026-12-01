@@ -18,6 +18,7 @@ import { isRouteNumber, safeColor, textOn } from '../../web/js/util.js';
 import { createVotes, sampleCounts, topCategories } from '../../web/js/votes.js';
 import { VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE, VOTE_TOP, TRIP_MAX_ROUTES, TRIP_CARD_COLONIAS, SITE_URL } from '../../web/js/config.js';
 import { fitLines, pickColonias, wrapText } from '../../web/js/trip.js';
+import { access, nearShare, summarize } from '../../web/js/zone.js';
 
 const root = resolve(import.meta.dirname, '../..');
 const HOME_BUDGET_KB = 150;  // la página de inicio (sin mapa), comprimida; propuesta de diseño, ver DECISIONS.md
@@ -116,6 +117,24 @@ try {
   check(wrapText('uno dos tres cuatro', 100, measure).join('|') === 'uno dos|tres|cuatro', 'trayecto: wrapText parte en líneas del ancho dado');
   const cut = wrapText('uno dos tres cuatro cinco seis', 100, measure, 2);
   check(cut.length === 2 && cut[1].endsWith('…') && measure(cut[1]) <= 100, 'trayecto: wrapText corta con «…» al pasar el máximo de líneas');
+
+  // --- Análisis: lógica pura de la zona
+  const zp = new Map([['A', { pob: 100, pz: 100, mz: 3 }], ['B', { pob: 50, pz: 40, mz: 2 }]]);
+  const zh = (...n) => [...n, ...Array(21 - n.length).fill(0)];
+  const zr = {
+    A: [2, ['3', '26'], ['40'], zh(10, 20, 30, 40, 100), zh(15, 25, 30, 40, 90), zh(5, 15, 30, 40, 110), 7],
+    B: [1, ['40'], ['9', '3'], zh(0, 0, 0, 0, 0, 50), zh(0, 0, 0, 0, 0, 50), zh(0, 0, 0, 0, 0, 50), 0],
+  };
+  const zs = summarize(['A', 'B', 'X'], zp, zr);
+  check(zs.n === 2 && zs.pob === 150 && zs.pz === 140 && zs.mz === 5 && zs.stops === 3 && zs.noStreet === 7 && zs.cut === 1,
+    'análisis: summarize suma población, manzanas, paraderos y personas sin calle, cuenta los AGEB cortados e ignora los desconocidos');
+  check(zs.withStop.join() === '3,26,40' && zs.passOnly.join() === '9',
+    'análisis: las rutas salen en orden numérico y una ruta con paradero en otro AGEB de la zona no se repite como «solo pasa»');
+  const za = access(zs);
+  check(za.pct === 40 && za.range.join() === '36,44' && za.near === 100 && za.valid === 250 && nearShare(zh(1, 1, 1, 1, 6), 4) === 40,
+    'análisis: el acceso a ≤ 400 m sale del histograma (central, y rango peor-mejor calle del borde)', JSON.stringify(za));
+  check(access(summarize([], zp, zr)) === null && access(summarize(['B'], zp, { B: [0, [], [], zh(), zh(), zh(), 5] })) === null,
+    'análisis: sin personas con calle cercana no hay porcentaje (no se inventa uno)');
 
   chrome = await openChrome({ captureLog: true });
   const { send, ev, jsErrors } = chrome;
@@ -222,6 +241,95 @@ try {
       check(![...loaded].some(p => /routes\//.test(p)) && ['index.json', 'shapes.json', 'colonias.json'].every(f => [...loaded].some(p => p.endsWith(f))), 'trayecto: la página carga siempre los mismos tres archivos y no pide el de ninguna ruta', [...loaded].filter(p => p.includes('public')).map(p => p.split('/').pop()).join(', '));
       check(await noOverflow(), 'trayecto: con la tarjeta y las colonias nada se sale del ancho');
       check(tripKb < 150, 'trayecto: la página pesa menos de 150 KB comprimidos', `${tripKb.toFixed(1)} KB`);
+    }
+
+    // Análisis: zona por AGEB
+    const aDir = join(root, 'data/processed/public/analysis');
+    const geoFile = JSON.parse(await readFile(join(aDir, 'agebs.geojson'), 'utf8'));
+    const allIds = geoFile.features.map(f => f.properties.id);
+    await go('/web/analisis.html');
+    if (await waitFor('!!window.vanyven && !!vanyven.zone && !!vanyven.map.getLayer("agebs-fill")', 'la vista de análisis y sus capas')) {
+      const aLoaded = new Set(served.keys());
+      check(await visible('#zone-panel') && await visible('#zone-empty') && !(await visible('#zone-body')) && await ev('document.getElementById("zone-clear").disabled'),
+        'análisis: empieza sin zona (panel con instrucciones y «Quitar todo» desactivado)');
+      check(JSON.stringify(await ev('[...document.querySelectorAll("#day-group button")].map(b=>[b.textContent,b.getAttribute("aria-pressed")])')) === '[["Día hábil","true"],["Sábado","false"],["Domingo","false"]]',
+        'análisis: tres días, con el día hábil elegido');
+      check([...aLoaded].some(p => p.endsWith('agebs.geojson')) && [...aLoaded].some(p => p.endsWith('weekday.json')) && ![...aLoaded].some(p => /saturday|sunday|colonias|\/routes\//.test(p)),
+        'análisis: al abrir solo se piden los AGEB y el día hábil', [...aLoaded].filter(p => p.includes('public')).map(p => p.split('/').pop()).join(', '));
+
+      // Toda la zona debe reproducir las cifras de oro del pipeline (population.py)
+      await ev(`vanyven.zone.select(${JSON.stringify(allIds)})`);
+      const sumAll = await ev('(()=>{const s=vanyven.zone.summary();return {n:s.n,pz:s.pz,noStreet:s.noStreet,stops:s.stops,hist:s.hist}})()');
+      const gold = await ev('vanyven.zone.gold()');
+      const accAll = access({ hist: sumAll.hist });
+      check(sumAll.n === allIds.length && sumAll.pz === gold.total && accAll.valid + sumAll.noStreet === gold.total,
+        'análisis: toda la zona suma las mismas personas que el pipeline (cifras de oro)', `${sumAll.n} AGEB, ${sumAll.pz} personas`);
+      check(Math.abs(accAll.pct - gold.le400) <= 0.06 && Math.abs(accAll.range[0] - gold.le400_range[0]) <= 1 && Math.abs(accAll.range[1] - gold.le400_range[1]) <= 1,
+        'análisis: el % a ≤ 400 m de toda la zona y su rango coinciden con el del pipeline', `${accAll.pct} [${accAll.range}] vs ${gold.le400} [${gold.le400_range}]`);
+      const bodyText = await ev('document.getElementById("zone-panel").innerText');
+      check(await visible('#zone-body') && new RegExp(`Tu zona: ${allIds.length.toLocaleString('es-MX')} AGEB`).test(bodyText) && /Población/.test(bodyText) && /Paraderos/.test(bodyText) && /Con paradero en la zona/.test(bodyText) && /Acceso a pie/.test(bodyText),
+        'análisis: el panel muestra población, acceso a pie, paraderos y las dos listas de rutas');
+      check(!/bueno|malo|buena|mala|deficiente|aceptable|frecuente|insuficiente/i.test(bodyText), 'análisis: el panel informa y no califica el servicio');
+      check(await ev('location.search') === '' && await ev('location.hash') === '' && [...served.keys()].every(p => aLoaded.has(p)),
+        'análisis: elegir una zona no escribe nada en la dirección ni pide archivos nuevos');
+
+      // Cambiar de día recalcula con el archivo de ese día
+      await ev('vanyven.zone.setDay("sunday")');
+      await waitFor('vanyven.zone.day()==="sunday"', 'cambio a domingo');
+      const goldSun = await ev('vanyven.zone.gold()');
+      const accSun = access({ hist: (await ev('vanyven.zone.summary().hist')) });
+      check(goldSun.le400 !== gold.le400 && Math.abs(accSun.pct - goldSun.le400) <= 0.06 && /domingo/.test(await ev('document.getElementById("zone-stops").innerText')) && await ev('document.querySelector("#day-group button[data-day=sunday]").getAttribute("aria-pressed")') === 'true',
+        'análisis: al cambiar a domingo la zona se recalcula con los datos del domingo', `${gold.le400} -> ${goldSun.le400}`);
+      await ev('vanyven.zone.setDay("weekday")');
+      await waitFor('vanyven.zone.day()==="weekday"', 'regreso a día hábil');
+      await ev('document.getElementById("zone-clear").click()');
+      check(await ev('vanyven.zone.selected().length') === 0 && await visible('#zone-empty') && await ev('document.getElementById("zone-clear").disabled'),
+        'análisis: «Quitar todo» deja la zona vacía');
+
+      // Un municipio completo (el atajo del menú)
+      const conkal = geoFile.features.filter(f => f.properties.mun === '013').map(f => f.properties.id);
+      await ev('(()=>{const m=document.getElementById("mun-select");m.value="013";m.dispatchEvent(new Event("change"))})()');
+      await waitFor(`vanyven.zone.selected().length===${conkal.length}`, 'municipio elegido');
+      check(JSON.stringify((await ev('vanyven.zone.selected()')).sort()) === JSON.stringify([...conkal].sort()) && await ev('document.getElementById("mun-select").value') === '',
+        'análisis: elegir un municipio suma todos sus AGEB y el menú vuelve a quedar en blanco', `${conkal.length} AGEB de Conkal`);
+      await ev('document.getElementById("zone-clear").click()');
+
+      // Un toque real sobre un AGEB lo suma, y otro lo quita
+      const interior = f => {
+        const ring = (f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates[0])[0];
+        const inside = ([x, y]) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+        const xs = ring.map(q => q[0]), ys = ring.map(q => q[1]), [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+        let best = null, bestD = -1;
+        for (let i = 1; i < 20; i++) for (let j = 1; j < 20; j++) {
+          const q = [x0 + (x1 - x0) * i / 20, y0 + (y1 - y0) * j / 20];
+          if (!inside(q)) continue;
+          const d = Math.min(...ring.map(v => Math.hypot(v[0] - q[0], v[1] - q[1])));
+          if (d > bestD) { best = q; bestD = d; }
+        }
+        return [best, bestD];
+      };
+      const pick = geoFile.features.filter(f => f.properties.mun === '050' && f.properties.pz > 1500).map(f => [f, ...interior(f)]).find(([, q, d]) => q && d > 0.001);
+      check(!!pick, 'prueba: hay un AGEB con un punto interior claro para tocar');
+      if (pick) {
+        const [feat, pt] = pick, id = feat.properties.id;
+        const aRect = await ev('(()=>{const r=document.getElementById("map").getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()');
+        // el punto queda un cuarto de la altura arriba del centro: el panel (abajo en celular, a la izquierda en escritorio) no lo tapa
+        await ev(`vanyven.map.easeTo({center:[${pt[0]},${pt[1]}],zoom:15,offset:[0,${-aRect[3] * 0.25}],duration:0})`);
+        await waitFor('vanyven.map.queryRenderedFeatures({layers:["agebs-fill"]}).length>0', 'AGEB a la vista');
+        await sleep(300);
+        const tx = aRect[0] + aRect[2] / 2, ty = aRect[1] + aRect[3] / 2 - aRect[3] * 0.25;
+        await tap(tx, ty);
+        await waitFor(`vanyven.zone.selected().length===1`, 'AGEB sumado con un toque');
+        check(await ev('vanyven.zone.selected()[0]') === id && /Tu zona: 1 AGEB/.test(await ev('document.getElementById("zone-panel").innerText')),
+          'análisis: un toque sobre un AGEB lo suma a la zona', id);
+        const one = await ev('vanyven.zone.summary()'), pr = await ev(`vanyven.zone.props("${id}")`);
+        check(one.pob === pr.pob && one.mz === pr.mz && one.n === 1, 'análisis: las cifras de un AGEB son las suyas (población y manzanas del archivo)', `${one.pob} personas`);
+        await sleep(700);  // dos toques seguidos en el mismo punto serían un «doble toque» (acercar), no dos clics
+        await tap(tx, ty);
+        if (await waitFor('vanyven.zone.selected().length===0', 'AGEB quitado con otro toque')) check(true, 'análisis: otro toque sobre el mismo AGEB lo quita');
+      }
+      check(await noOverflow(), 'análisis: nada se sale del ancho de la pantalla');
+      check(await ev('[...document.querySelectorAll("#day-group button, #zone-clear, #mun-select")].every(e=>e.getBoundingClientRect().height>=44)'), 'análisis: los controles miden al menos 44 px de alto');
     }
 
     // Mapa vacío y selector

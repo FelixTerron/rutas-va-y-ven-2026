@@ -60,6 +60,20 @@ def main_trips(trips: pd.DataFrame) -> pd.DataFrame:
     return best.merge(first[[*key, "shape_id", "trip_id"]], on=[*key, "shape_id"])
 
 
+def route_info(trips: pd.DataFrame) -> pd.DataFrame:
+    """Nombre y color de cada ruta base (índice ``base_route``): los de su variante con más viajes.
+
+    ``trips``: columnas base_route, route_long_name y route_color, una fila por viaje.
+    """
+    by_route = trips.groupby(["base_route", "route_long_name", "route_color"]).size().rename("n")
+    return (
+        by_route.reset_index()
+        .sort_values(["n", "route_long_name"], ascending=[False, True])
+        .drop_duplicates("base_route")
+        .set_index("base_route")
+    )
+
+
 def simplify_lines(
     lines: gpd.GeoSeries, tol_m: float = SIMPLIFY_M
 ) -> dict[str, list[list[float]]]:
@@ -106,14 +120,7 @@ def build() -> Path:
     # Todas las variantes de cada ruta base, no solo el trazo mostrado.
     routes_at = gtfs.stops_served("weekday", area="all").set_index("stop_id")["route_list"]
 
-    # Nombre y color de cada ruta base: los de su variante con más viajes.
-    by_route = trips.groupby(["base_route", "route_long_name", "route_color"]).size().rename("n")
-    info = (
-        by_route.reset_index()
-        .sort_values(["n", "route_long_name"], ascending=[False, True])
-        .drop_duplicates("base_route")
-        .set_index("base_route")
-    )
+    info = route_info(trips)
 
     def stop_row(stop_id: str) -> list:
         s = stops.loc[stop_id]  # KeyError si el GTFS cita un paradero que no existe: falla fuerte
