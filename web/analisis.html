@@ -26,12 +26,19 @@
   <p id="hint" class="hint">Cargando el mapa…</p>
   <p id="status" class="status" role="status" hidden></p>
   <aside id="zone-panel" class="zone-panel" aria-label="Cifras de tu zona" hidden>
+    <div class="zone-head">
+      <div class="zone-head-text">
+        <h2 id="zone-title" role="status">Toca un AGEB o elige un municipio</h2>
+        <p id="zone-brief" class="small muted" hidden></p>
+      </div>
+      <button id="zone-toggle" class="plain-btn" type="button" aria-expanded="false" aria-controls="zone-more">Ver más</button>
+    </div>
+    <div id="zone-more" hidden>
     <div id="zone-empty">
       <p>Toca un AGEB en el mapa para sumarlo a tu zona, o elige un municipio completo arriba. Aquí verás las cifras de lo que elijas.</p>
       <p class="small muted">Un AGEB es una unidad estadística de INEGI (unas decenas de manzanas), no una colonia.</p>
     </div>
     <div id="zone-body" hidden>
-      <h2 id="zone-title" role="status"></h2>
       <section aria-labelledby="zone-pop-h">
         <h3 id="zone-pop-h">Población</h3>
         <p id="zone-pop"></p>
@@ -65,11 +72,13 @@
         <li><b>AGEB cortados:</b> los que quedan en parte fuera de la zona de servicio de la red peatonal cuentan solo a las personas de sus manzanas dentro.</li>
       </ul>
     </details>
+    </div>
   </aside>
 </div>
 
-<footer class="credits">
+<details class="credits">
+  <summary>Independiente, sin afiliación a la ATY · Créditos</summary>
   <p>Vanyven no pertenece ni está afiliado a la ATY, a ningún gobierno ni a ningún partido político. Rutas y paraderos: ATY (GTFS). Población y AGEB: INEGI, Censo de Población y Vivienda 2020 y Marco Geoestadístico. Calles y mapa: © OpenStreetMap contributors, Protomaps.</p>
-</footer>
+</details>
 </body>
 </html>

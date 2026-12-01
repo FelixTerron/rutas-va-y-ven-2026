@@ -89,6 +89,15 @@ async function main() {
   });
 
   const selected = new Set();
+  // El panel empieza cerrado en el celular (solo título y resumen) para no tapar el mapa
+  let expanded = !matchMedia('(max-width: 699px)').matches;
+  function showMore() {
+    $('zone-more').hidden = !expanded;
+    $('zone-toggle').setAttribute('aria-expanded', String(expanded));
+    $('zone-toggle').textContent = expanded ? 'Ocultar' : 'Ver más';
+    $('zone-brief').hidden = expanded || !selected.size;
+  }
+  $('zone-toggle').addEventListener('click', () => { expanded = !expanded; showMore(); });
   const loaded = new Promise(r => map.once('load', r));
 
   function render() {
@@ -98,6 +107,8 @@ async function main() {
     $('zone-body').hidden = !has;
     hint.hidden = true;  // el aviso de carga ya no hace falta: el panel explica qué hacer
     panel.hidden = false;
+    $('zone-title').textContent = has ? '' : 'Toca un AGEB o elige un municipio';
+    showMore();
     if (!has) return;
     const s = summarize(selected, props, data.agebs);
     const dayLabel = ANALYSIS_DAYS.find(d => d[0] === day)[1].toLowerCase();
@@ -108,6 +119,7 @@ async function main() {
     routeRows('zone-stop-routes', `Con paradero en la zona (${s.withStop.length})`, s.withStop);
     routeRows('zone-pass-routes', `Solo pasan por la zona, sin parar en ella (${s.passOnly.length})`, s.passOnly);
     const a = access(s);
+    $('zone-brief').textContent = `${fmt(s.pob)} personas${a ? ` · ${a.pct.toLocaleString('es-MX')} % a 400 m o menos de un paradero` : ''}`;
     $('zone-access').textContent = a
       ? `${a.pct.toLocaleString('es-MX')} % de las personas está a 400 m o menos caminando de un paradero (${fmt(a.near)} de ${fmt(a.valid)} con calle cercana). Entre ${a.range[0]} y ${a.range[1]} % según la calle del borde por la que salga la gente de cada manzana.`
       : 'No hay personas con calle cercana en esta zona para calcular el acceso a pie.';

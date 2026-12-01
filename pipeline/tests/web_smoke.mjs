@@ -169,8 +169,8 @@ try {
     await go('/web/index.html');
     const home = await ev('document.body.innerText');
     check(/Abrir el mapa/.test(home), 'inicio: botón «Abrir el mapa»');
-    check(JSON.stringify(await ev('[...document.querySelectorAll("a.big-link")].map(a=>a.getAttribute("href"))')) === '["trayecto.html","mapa.html"]'
-      && /Tu trayecto/.test(home), 'inicio: «Tu trayecto» y «Abrir el mapa» llevan a su página');
+    check(JSON.stringify(await ev('[...document.querySelectorAll("a.big-link")].map(a=>a.getAttribute("href"))')) === '["trayecto.html","mapa.html","analisis.html"]'
+      && /Tu trayecto/.test(home) && /Análisis por zona/.test(home), 'inicio: «Tu trayecto», «Abrir el mapa» y «Análisis por zona» llevan a su página');
     check(/no recopila datos sobre cómo usas el transporte público: ni qué rutas tomas, ni de dónde a dónde, ni a qué hora/.test(home), 'inicio: aviso de privacidad aprobado');
     check(/no pertenece ni está afiliado a la ATY, a ningún gobierno ni a ningún partido político/.test(home), 'inicio: aviso de independencia');
     check(/ATY \(GTFS\)/.test(home) && /OpenStreetMap/.test(home) && /Protomaps/.test(home), 'inicio: fuentes citadas (ATY, OpenStreetMap, Protomaps)');
@@ -250,8 +250,16 @@ try {
     await go('/web/analisis.html');
     if (await waitFor('!!window.vanyven && !!vanyven.zone && !!vanyven.map.getLayer("agebs-fill")', 'la vista de análisis y sus capas')) {
       const aLoaded = new Set(served.keys());
-      check(await visible('#zone-panel') && await visible('#zone-empty') && !(await visible('#zone-body')) && await ev('document.getElementById("zone-clear").disabled'),
-        'análisis: empieza sin zona (panel con instrucciones y «Quitar todo» desactivado)');
+      const panelOpen = () => ev('document.getElementById("zone-toggle").getAttribute("aria-expanded")==="true"');
+      check(await visible('#zone-panel') && !(await visible('#zone-body')) && await ev('document.getElementById("zone-clear").disabled')
+        && /Toca un AGEB/.test(await ev('document.getElementById("zone-title").textContent')) && await panelOpen() === !vp.mobile,
+        'análisis: empieza sin zona (título con la invitación, «Quitar todo» desactivado; el panel empieza cerrado en celular y abierto en escritorio)');
+      if (vp.mobile) {
+        const h = await ev('document.getElementById("zone-panel").getBoundingClientRect().height');
+        check(h < 90 && !(await visible('#zone-empty')), 'análisis: en celular el panel cerrado es una franja baja que deja ver el mapa', `${Math.round(h)} px`);
+        await ev('document.getElementById("zone-toggle").click()');
+      }
+      check(await visible('#zone-empty') && await panelOpen(), 'análisis: abierto, el panel explica qué es un AGEB y cómo elegir');
       check(JSON.stringify(await ev('[...document.querySelectorAll("#day-group button")].map(b=>[b.textContent,b.getAttribute("aria-pressed")])')) === '[["Día hábil","true"],["Sábado","false"],["Domingo","false"]]',
         'análisis: tres días, con el día hábil elegido');
       check([...aLoaded].some(p => p.endsWith('agebs.geojson')) && [...aLoaded].some(p => p.endsWith('weekday.json')) && ![...aLoaded].some(p => /saturday|sunday|colonias|\/routes\//.test(p)),
@@ -266,6 +274,14 @@ try {
         'análisis: toda la zona suma las mismas personas que el pipeline (cifras de oro)', `${sumAll.n} AGEB, ${sumAll.pz} personas`);
       check(Math.abs(accAll.pct - gold.le400) <= 0.06 && Math.abs(accAll.range[0] - gold.le400_range[0]) <= 1 && Math.abs(accAll.range[1] - gold.le400_range[1]) <= 1,
         'análisis: el % a ≤ 400 m de toda la zona y su rango coinciden con el del pipeline', `${accAll.pct} [${accAll.range}] vs ${gold.le400} [${gold.le400_range}]`);
+      if (vp.mobile) {  // cerrado, el panel resume en una línea: título y cifras clave
+        await ev('document.getElementById("zone-toggle").click()');
+        const brief = await ev('document.getElementById("zone-brief").innerText');
+        const h = await ev('document.getElementById("zone-panel").getBoundingClientRect().height');
+        check(!(await panelOpen()) && /personas/.test(brief) && /% a 400 m/.test(brief) && h < 110 && !(await visible('#zone-body')),
+          'análisis: con la zona elegida y el panel cerrado se ve un resumen corto (personas y % a ≤ 400 m)', `${Math.round(h)} px: ${brief}`);
+        await ev('document.getElementById("zone-toggle").click()');
+      }
       const bodyText = await ev('document.getElementById("zone-panel").innerText');
       check(await visible('#zone-body') && new RegExp(`Tu zona: ${allIds.length.toLocaleString('es-MX')} AGEB`).test(bodyText) && /Población/.test(bodyText) && /Paraderos/.test(bodyText) && /Con paradero en la zona/.test(bodyText) && /Acceso a pie/.test(bodyText),
         'análisis: el panel muestra población, acceso a pie, paraderos y las dos listas de rutas');
@@ -329,6 +345,9 @@ try {
         if (await waitFor('vanyven.zone.selected().length===0', 'AGEB quitado con otro toque')) check(true, 'análisis: otro toque sobre el mismo AGEB lo quita');
       }
       check(await noOverflow(), 'análisis: nada se sale del ancho de la pantalla');
+      const credits = await ev('(()=>{const d=document.querySelector("details.credits"),r=d.getBoundingClientRect();return {h:r.height,open:d.open,s:d.textContent}})()');
+      check(!credits.open && credits.h <= 40 && /sin afiliación a la ATY/.test(credits.s) && /INEGI/.test(credits.s) && /OpenStreetMap/.test(credits.s) && /Protomaps/.test(credits.s),
+        'análisis: los créditos son una sola línea (≤ 40 px) y traen la no afiliación y todas las fuentes', `${Math.round(credits.h)} px`);
       check(await ev('[...document.querySelectorAll("#day-group button, #zone-clear, #mun-select")].every(e=>e.getBoundingClientRect().height>=44)'), 'análisis: los controles miden al menos 44 px de alto');
     }
 
@@ -339,6 +358,8 @@ try {
     check(await waitFor('vanyven.map.querySourceFeatures("protomaps",{sourceLayer:"roads"}).length>0', 'teselas de calles del mapa base propio', 30_000),
       'mapa: el mapa base propio dibuja calles', `${[...served.keys()].filter(p => p.includes('basemap')).length} archivos de vendor/basemap`);
     check(await visible('#hint'), 'mapa: empieza vacío con la invitación a elegir una ruta');
+    check(await ev('(()=>{const d=document.querySelector("details.credits");return !d.open && d.getBoundingClientRect().height<=40 && /sin afiliación a la ATY/.test(d.textContent) && /OpenStreetMap/.test(d.textContent)})()'),
+      'mapa: los créditos son una sola línea (≤ 40 px) y traen la no afiliación y las fuentes');
     check(await noOverflow(), 'mapa: nada se sale del ancho de la pantalla');
     check(await ev('document.getElementById("route-input").getBoundingClientRect().height>=44'), 'selector: el campo mide al menos 44 px de alto');
     await ev('document.getElementById("route-input").focus()');

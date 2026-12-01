@@ -321,6 +321,12 @@ Pregunta del usuario: qué implicaría autohospedar el mapa base y cuánto pesar
 
 **No verificado / pendiente:** probar en un iPhone real (y el soporte táctil fino, que sigue para el final: el panel tapa parte del mapa en celular y el ajuste de vista no lo descuenta); **teclado y lector de pantalla**: elegir un AGEB individual solo se puede con el puntero (el menú de municipio sí es accesible); cómo se ven los 105 renglones de rutas con una zona muy grande; las rendijas entre polígonos vecinos tras simplificar a 10 m (no preservan los bordes compartidos); cargar un día nuevo tarda lo que pesan ~32 KB; si el inicio debe enlazar a la vista de análisis.
 
+### Ajustes de la vista de análisis tras la prueba del usuario (2026-12-01)
+
+- **El inicio enlaza a la vista de análisis** («Análisis por zona», tercer enlace grande). Antes solo se llegaba escribiendo la dirección y el usuario no veía los features en la computadora; el diseño «el análisis va aparte» se conserva (es otra página), pero ya se encuentra.
+- **Créditos de una línea en las páginas de mapa** (`mapa.html`, `analisis.html`): «Independiente, sin afiliación a la ATY · Créditos», que al tocarla abre el texto completo (no afiliación y todas las fuentes). En celular el pie de tres o cuatro líneas le quitaba demasiado mapa. El inicio y «Tu trayecto» (páginas que se desplazan) conservan el pie completo y los avisos aprobados.
+- **Panel de cifras compacto:** en celular empieza cerrado, como una franja (título «Tu zona: N AGEB» y una línea con personas y % a ≤ 400 m) con un botón «Ver más»; en escritorio empieza abierto, con la altura de su contenido, y se cierra con «Ocultar». Lo abierto en celular ocupa como máximo la mitad de la altura del mapa. La franja deja visible la atribución del mapa.
+
 ## Abiertas
 - **Soporte táctil (celular y tableta):** el visor de análisis depende del cursor (hover) para parada, celda y calle; en pantallas táctiles no se ve ningún detalle. Añadir toque y revisar tamaños de botones y ventanas (al final). La **vista pública** nace móvil primero.
 - **Acceso ponderado por población (INEGI):** *hecho el 2026-11-17* (ver decisión); queda por añadir, si se quiere, el desglose por municipio en el visor y la población por celda. Meta original: pasar de "% de calle" a "% de personas" a ≤400/800 m de una parada, con Censo (AGEB/manzana) y/o DENUE (empleo). Es lo que realmente mide "zonas que carecen de transporte".
