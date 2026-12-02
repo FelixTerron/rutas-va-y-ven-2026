@@ -15,3 +15,10 @@ export async function mapStyle() {
   return JSON.parse((await r.text()).replace('@GLYPHS@', `${dir}/fonts`).replace('@SPRITE@', `${dir}/sprites`)
     .replace('@PMTILES@', `${dir}/merida.pmtiles`));
 }
+
+// Con `compact: true` MapLibre deja el crédito abierto; aquí empieza cerrado (solo el ícono i) hasta que se toca.
+export function closeAttribution(map) {
+  const a = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+  a?.classList.remove('maplibregl-compact-show');
+  a?.removeAttribute('open');
+}

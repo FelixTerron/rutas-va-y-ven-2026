@@ -324,7 +324,7 @@ Pregunta del usuario: qué implicaría autohospedar el mapa base y cuánto pesar
 ### Ajustes de la vista de análisis tras la prueba del usuario (2026-12-01)
 
 - **El inicio enlaza a la vista de análisis** («Análisis por zona», tercer enlace grande). Antes solo se llegaba escribiendo la dirección y el usuario no veía los features en la computadora; el diseño «el análisis va aparte» se conserva (es otra página), pero ya se encuentra.
-- **Créditos de una línea en las páginas de mapa** (`mapa.html`, `analisis.html`): «Independiente, sin afiliación a la ATY · Créditos», que al tocarla abre el texto completo (no afiliación y todas las fuentes). En celular el pie de tres o cuatro líneas le quitaba demasiado mapa. El inicio y «Tu trayecto» (páginas que se desplazan) conservan el pie completo y los avisos aprobados.
+- **Independencia y créditos dentro del ícono (i) del mapa** (`mapa.html`, `analisis.html`): ya no hay pie. El crédito de MapLibre empieza cerrado (solo el ícono) y al tocarlo muestra, junto a «© OpenStreetMap», la no afiliación a la ATY, a gobierno y a partido, y las fuentes (ATY, INEGI en análisis, Protomaps); abierto queda por encima del panel y de la ficha. Primer intento (una línea desplegable abajo, el mismo día) descartado: cerrada se veía mal. El inicio y «Tu trayecto» (páginas que se desplazan) conservan el pie completo y los avisos aprobados.
 - **Panel de cifras compacto:** en celular empieza cerrado, como una franja (título «Tu zona: N AGEB» y una línea con personas y % a ≤ 400 m) con un botón «Ver más»; en escritorio empieza abierto, con la altura de su contenido, y se cierra con «Ocultar». Lo abierto en celular ocupa como máximo la mitad de la altura del mapa. La franja deja visible la atribución del mapa.
 
 ## Abiertas

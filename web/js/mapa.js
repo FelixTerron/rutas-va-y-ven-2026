@@ -1,6 +1,6 @@
 // Página del mapa: el mapa empieza vacío; al elegir una ruta se dibujan sus dos sentidos y sus paraderos.
-import { DATA_BASE, MERIDA, VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE } from './config.js';
-import { mapStyle } from './basemap.js';
+import { DATA_BASE, MERIDA, MAP_CREDITS, VOTE_CATEGORIES, VOTE_MAX_STOPS_PER_ROUTE } from './config.js';
+import { mapStyle, closeAttribution } from './basemap.js';
 import { isRouteNumber, safeColor } from './util.js';
 import { createSelector } from './selector.js';
 import { createCard } from './card.js';
@@ -55,11 +55,13 @@ async function main() {
     map = new maplibregl.Map({
       container: 'map', style, center: MERIDA.center, minZoom: 8, maxZoom: 18,
       zoom: innerWidth < 600 ? MERIDA.zoomNarrow : MERIDA.zoom, dragRotate: false, pitchWithRotate: false,
+      attributionControl: { compact: true, customAttribution: MAP_CREDITS },
     });
   } catch {
     say(hint, 'Tu navegador no puede mostrar el mapa (necesita WebGL).');
     return;
   }
+  closeAttribution(map);
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   let storage;

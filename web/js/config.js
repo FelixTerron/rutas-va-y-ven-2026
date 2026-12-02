@@ -37,4 +37,8 @@ export const TRIP_TEST_PHRASE = 'Tu ciudad no se ve igual desde la ventana de un
 // Vista de análisis (zona por AGEB). Los días y sus archivos salen de pipeline/va_y_ven/analysis_data.py.
 export const ANALYSIS_BASE = `${DATA_BASE}/analysis`;
 export const ANALYSIS_DAYS = [['weekday', 'Día hábil'], ['saturday', 'Sábado'], ['sunday', 'Domingo']];
+// Independencia y fuentes de las páginas de mapa: van dentro del ícono (i) del mapa, junto al crédito de OpenStreetMap
+const INDEPENDENT = 'Vanyven no pertenece ni está afiliado a la ATY, a ningún gobierno ni a ningún partido político.';
+export const MAP_CREDITS = [INDEPENDENT, 'Rutas y paraderos: ATY (GTFS), solo servicio de día hábil.', 'Mapa: Protomaps.'];
+export const ANALYSIS_CREDITS = [INDEPENDENT, 'Rutas y paraderos: ATY (GTFS).', 'Población y AGEB: INEGI, Censo de Población y Vivienda 2020 y Marco Geoestadístico.', 'Calles y mapa: Protomaps.'];
 export const ZONE_COLOR = '#0a6c5b';  // relleno y contorno de la zona elegida (el verde de la web)

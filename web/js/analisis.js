@@ -1,7 +1,7 @@
 // Vista de análisis: se eligen AGEB en el mapa y se suman sus cifras (población, paraderos, rutas y
 // acceso a pie). Privacidad: todo pasa en el navegador y lo elegido no se escribe en la dirección ni se envía.
-import { MERIDA, ANALYSIS_BASE, ANALYSIS_DAYS, ZONE_COLOR } from './config.js';
-import { mapStyle } from './basemap.js';
+import { MERIDA, ANALYSIS_CREDITS, ANALYSIS_BASE, ANALYSIS_DAYS, ZONE_COLOR } from './config.js';
+import { mapStyle, closeAttribution } from './basemap.js';
 import { summarize, access } from './zone.js';
 import { safeColor, textOn } from './util.js';
 
@@ -61,11 +61,13 @@ async function main() {
     map = new maplibregl.Map({
       container: 'map', style, center: MERIDA.center, minZoom: 8, maxZoom: 18,
       zoom: innerWidth < 600 ? MERIDA.zoomNarrow : MERIDA.zoom, dragRotate: false, pitchWithRotate: false,
+      attributionControl: { compact: true, customAttribution: ANALYSIS_CREDITS },
     });
   } catch {
     say(hint, 'Tu navegador no puede mostrar el mapa (necesita WebGL).');
     return;
   }
+  closeAttribution(map);
   map.touchZoomRotate.disableRotation();
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.on('error', e => { if (!map.isStyleLoaded()) say(statusEl, 'No se pudo cargar el mapa base. Revisa tu conexión.'); console.error(e.error?.message); });

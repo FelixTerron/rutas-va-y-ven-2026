@@ -165,6 +165,17 @@ try {
       }
     };
 
+    // Créditos: dentro del ícono (i) del mapa (compacto: cerrado hasta tocarlo), sin pie aparte
+    const creditsOk = async words => {
+      const t = await ev('(()=>{const a=document.querySelector(".maplibregl-ctrl-attrib");return a&&{compact:a.classList.contains("maplibregl-compact")&&!a.classList.contains("maplibregl-compact-show"),text:a.textContent,footer:!!document.querySelector("footer, details.credits")}})()');
+      if (!t || !t.compact || t.footer || !/no pertenece ni está afiliado a la ATY, a ningún gobierno ni a ningún partido político/.test(t.text) || !words.every(w => t.text.includes(w))) return false;
+      await ev('document.querySelector(".maplibregl-ctrl-attrib-button").click()');
+      // abierto, cabe en la pantalla y nada (panel, ficha) lo tapa: el elemento en su centro es él mismo
+      const r = await ev('(()=>{const el=document.querySelector(".maplibregl-ctrl-attrib"),a=el.getBoundingClientRect(),t=document.elementFromPoint((a.left+a.right)/2,(a.top+a.bottom)/2);return a.left>=0&&a.right<=innerWidth&&a.height>0&&!!t&&el.contains(t)})()');
+      await ev('document.querySelector(".maplibregl-ctrl-attrib-button").click()');
+      return r;
+    };
+
     // Inicio
     await go('/web/index.html');
     const home = await ev('document.body.innerText');
@@ -345,9 +356,7 @@ try {
         if (await waitFor('vanyven.zone.selected().length===0', 'AGEB quitado con otro toque')) check(true, 'análisis: otro toque sobre el mismo AGEB lo quita');
       }
       check(await noOverflow(), 'análisis: nada se sale del ancho de la pantalla');
-      const credits = await ev('(()=>{const d=document.querySelector("details.credits"),r=d.getBoundingClientRect();return {h:r.height,open:d.open,s:d.textContent}})()');
-      check(!credits.open && credits.h <= 40 && /sin afiliación a la ATY/.test(credits.s) && /INEGI/.test(credits.s) && /OpenStreetMap/.test(credits.s) && /Protomaps/.test(credits.s),
-        'análisis: los créditos son una sola línea (≤ 40 px) y traen la no afiliación y todas las fuentes', `${Math.round(credits.h)} px`);
+      check(await creditsOk(['INEGI', 'OpenStreetMap', 'Protomaps', 'ATY']), 'análisis: el ícono (i) del mapa trae la no afiliación y todas las fuentes, y no hay pie aparte');
       check(await ev('[...document.querySelectorAll("#day-group button, #zone-clear, #mun-select")].every(e=>e.getBoundingClientRect().height>=44)'), 'análisis: los controles miden al menos 44 px de alto');
     }
 
@@ -358,8 +367,7 @@ try {
     check(await waitFor('vanyven.map.querySourceFeatures("protomaps",{sourceLayer:"roads"}).length>0', 'teselas de calles del mapa base propio', 30_000),
       'mapa: el mapa base propio dibuja calles', `${[...served.keys()].filter(p => p.includes('basemap')).length} archivos de vendor/basemap`);
     check(await visible('#hint'), 'mapa: empieza vacío con la invitación a elegir una ruta');
-    check(await ev('(()=>{const d=document.querySelector("details.credits");return !d.open && d.getBoundingClientRect().height<=40 && /sin afiliación a la ATY/.test(d.textContent) && /OpenStreetMap/.test(d.textContent)})()'),
-      'mapa: los créditos son una sola línea (≤ 40 px) y traen la no afiliación y las fuentes');
+    check(await creditsOk(['OpenStreetMap', 'Protomaps', 'ATY']), 'mapa: el ícono (i) del mapa trae la no afiliación y las fuentes, y no hay pie aparte');
     check(await noOverflow(), 'mapa: nada se sale del ancho de la pantalla');
     check(await ev('document.getElementById("route-input").getBoundingClientRect().height>=44'), 'selector: el campo mide al menos 44 px de alto');
     await ev('document.getElementById("route-input").focus()');
