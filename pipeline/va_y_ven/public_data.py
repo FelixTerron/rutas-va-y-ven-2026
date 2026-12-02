@@ -74,6 +74,14 @@ def route_info(trips: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def day_route_info(day: str) -> pd.DataFrame:
+    """``route_info`` de las rutas con servicio en un tipo de día (``weekday``, ``saturday``...)."""
+    trips = pd.read_csv(gtfs.GTFS_DIR / "trips.txt", dtype=str, usecols=["route_id", "service_id"])
+    trips = trips[trips["service_id"].isin(gtfs.service_ids(day))]
+    route_cols = ["route_id", "base_route", "route_long_name", "route_color"]
+    return route_info(trips.merge(gtfs.routes()[route_cols], on="route_id"))
+
+
 def simplify_lines(
     lines: gpd.GeoSeries, tol_m: float = SIMPLIFY_M
 ) -> dict[str, list[list[float]]]:

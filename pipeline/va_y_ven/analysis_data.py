@@ -37,7 +37,7 @@ from shapely.geometry import mapping
 
 from va_y_ven import access, gtfs, population
 from va_y_ven.public_data import OUT_DIR as PUBLIC_DIR
-from va_y_ven.public_data import route_info
+from va_y_ven.public_data import day_route_info
 
 OUT_DIR = PUBLIC_DIR / "analysis"
 AGEB_SHP = population.INEGI_DIR / "mg2020/conjunto_de_datos/31a.shp"
@@ -163,11 +163,7 @@ def build_day(day: str, polys: gpd.GeoDataFrame) -> Path:
                                  on="shape_id")
     sets = route_sets(polys, stops_m, shapes.to_crs(access.CRS_METERS))
 
-    trips = pd.read_csv(gtfs.GTFS_DIR / "trips.txt", dtype=str, usecols=["route_id", "service_id"])
-    trips = trips[trips["service_id"].isin(gtfs.service_ids(day))]
-    trips = trips.merge(gtfs.routes()[["route_id", "base_route", "route_long_name",
-                                       "route_color"]], on="route_id")
-    info = route_info(trips)
+    info = day_route_info(day)
     used = sorted({r for _, a, b in sets.values() for r in (*a, *b)})
     data = {
         "day": day,

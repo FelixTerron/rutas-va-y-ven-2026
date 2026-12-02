@@ -1,9 +1,11 @@
 // Vista de análisis: se eligen AGEB en el mapa y se suman sus cifras (población, paraderos, rutas y
 // acceso a pie). Privacidad: todo pasa en el navegador y lo elegido no se escribe en la dirección ni se envía.
-import { MERIDA, ANALYSIS_CREDITS, ANALYSIS_BASE, ANALYSIS_DAYS, ZONE_COLOR } from './config.js';
+import { MERIDA, ANALYSIS_CREDITS, ANALYSIS_BASE, DAYS, ZONE_COLOR } from './config.js';
 import { mapStyle, closeAttribution } from './basemap.js';
 import { summarize, access } from './zone.js';
-import { safeColor, textOn } from './util.js';
+import { fillRouteRows } from './route-rows.js';
+import { createDays } from './days.js';
+import { bindToggle } from './panel.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => n.toLocaleString('es-MX');
@@ -33,7 +35,7 @@ async function main() {
     say(hint, 'Falta MapLibre. En la raíz del repo: PYTHONPATH=pipeline uv run python -m va_y_ven.web_vendor');
     return;
   }
-  const dayKeys = ANALYSIS_DAYS.map(d => d[0]);
+  const dayKeys = DAYS.map(d => d[0]);
   const dayCache = new Map();
   const loadDay = async day => {
     if (!dayKeys.includes(day)) throw new Error('día desconocido');
@@ -41,8 +43,7 @@ async function main() {
     return dayCache.get(day);
   };
   let geo, data;
-  let day = dayKeys[0];
-  try { [geo, data] = await Promise.all([fetchJson('agebs.geojson'), loadDay(day)]); } catch {
+  try { [geo, data] = await Promise.all([fetchJson('agebs.geojson'), loadDay(dayKeys[0])]); } catch {
     say(hint, 'No se pudieron cargar los datos de la zona. Revisa tu conexión e intenta de nuevo.');
     return;
   }
@@ -73,14 +74,12 @@ async function main() {
   map.on('error', e => { if (!map.isStyleLoaded()) say(statusEl, 'No se pudo cargar el mapa base. Revisa tu conexión.'); console.error(e.error?.message); });
 
   // --- controles
-  const group = $('day-group'), munSelect = $('mun-select'), clearBtn = $('zone-clear');
-  for (const [key, label] of ANALYSIS_DAYS) {
-    const b = document.createElement('button');
-    b.type = 'button'; b.dataset.day = key; b.textContent = label;
-    b.setAttribute('aria-pressed', String(key === day));
-    b.addEventListener('click', () => setDay(key));
-    group.append(b);
-  }
+  const munSelect = $('mun-select'), clearBtn = $('zone-clear');
+  const days = createDays({
+    group: $('day-group'), days: DAYS, load: loadDay,
+    onChange(loadedDay) { say(statusEl, ''); data = loadedDay; render(); },
+    onError() { say(statusEl, 'No se pudieron cargar los datos de ese día. Intenta de nuevo.'); },
+  });
   const first = document.createElement('option');
   first.value = ''; first.textContent = 'Sumar un municipio completo…';
   munSelect.append(first);
@@ -91,15 +90,7 @@ async function main() {
   });
 
   const selected = new Set();
-  // El panel empieza cerrado en el celular (solo título y resumen) para no tapar el mapa
-  let expanded = !matchMedia('(max-width: 699px)').matches;
-  function showMore() {
-    $('zone-more').hidden = !expanded;
-    $('zone-toggle').setAttribute('aria-expanded', String(expanded));
-    $('zone-toggle').textContent = expanded ? 'Ocultar' : 'Ver más';
-    $('zone-brief').hidden = expanded || !selected.size;
-  }
-  $('zone-toggle').addEventListener('click', () => { expanded = !expanded; showMore(); });
+  const showMore = bindToggle($('zone-toggle'), $('zone-more'), open => { $('zone-brief').hidden = open || !selected.size; });
   const loaded = new Promise(r => map.once('load', r));
 
   function render() {
@@ -113,7 +104,7 @@ async function main() {
     showMore();
     if (!has) return;
     const s = summarize(selected, props, data.agebs);
-    const dayLabel = ANALYSIS_DAYS.find(d => d[0] === day)[1].toLowerCase();
+    const dayLabel = DAYS.find(d => d[0] === days.day())[1].toLowerCase();
     $('zone-title').textContent = `Tu zona: ${fmt(s.n)} AGEB`;
     $('zone-pop').textContent = `${fmt(s.pob)} personas (Censo 2020), en ${fmt(s.n)} AGEB y ${fmt(s.mz)} manzanas.`;
     say($('zone-cut'), s.cut ? `${fmt(s.cut)} de estos AGEB quedan en parte fuera de la zona de servicio de la red peatonal: ${fmt(s.pob - s.pz)} personas no entran en el acceso a pie.` : '');
@@ -130,19 +121,7 @@ async function main() {
 
   function routeRows(listId, heading, routes) {
     $(`${listId}-h`).textContent = heading;
-    const ul = $(listId);
-    ul.replaceChildren(...routes.map(r => {
-      const [name, color] = data.routes[r] ?? ['', ''];
-      const li = document.createElement('li');
-      const num = document.createElement('span');
-      num.className = 'num'; num.textContent = r;
-      num.style.background = safeColor(color); num.style.color = textOn(safeColor(color));
-      const label = document.createElement('span');
-      label.textContent = name;
-      li.append(num, label);
-      return li;
-    }));
-    if (!routes.length) { const li = document.createElement('li'); li.className = 'none'; li.textContent = 'Ninguna.'; ul.append(li); }
+    fillRouteRows($(listId), routes, r => data.routes[r]);
   }
 
   function setOne(id, on) {
@@ -152,23 +131,6 @@ async function main() {
   const toggle = id => { setOne(id, !selected.has(id)); render(); };
   function selectMany(ids) { ids.filter(id => props.has(id)).forEach(id => setOne(id, true)); render(); }
   function clearAll() { [...selected].forEach(id => setOne(id, false)); render(); }
-
-  let dayRequest = 0;
-  async function setDay(key) {
-    if (key === day) return;
-    const mine = ++dayRequest;  // si se pulsan dos días seguidos, solo vale el último
-    let loadedDay;
-    try { loadedDay = await loadDay(key); } catch {
-      if (mine === dayRequest) say(statusEl, 'No se pudieron cargar los datos de ese día. Intenta de nuevo.');
-      return;
-    }
-    if (mine !== dayRequest) return;
-    say(statusEl, '');
-    data = loadedDay;
-    day = key;
-    for (const b of group.children) b.setAttribute('aria-pressed', String(b.dataset.day === key));
-    render();
-  }
 
   munSelect.addEventListener('change', () => {
     const features = byMun.get(munSelect.value);
@@ -195,8 +157,8 @@ async function main() {
   window.vanyven = {  // para la prueba de humo (pipeline/tests/web_smoke.mjs)
     map,
     zone: {
-      selected: () => [...selected], select: selectMany, clear: clearAll, setDay,
-      day: () => day, summary: () => summarize(selected, props, data.agebs), gold: () => data.gold,
+      selected: () => [...selected], select: selectMany, clear: clearAll, setDay: days.set,
+      day: days.day, summary: () => summarize(selected, props, data.agebs), gold: () => data.gold,
       props: id => props.get(id),
     },
   };

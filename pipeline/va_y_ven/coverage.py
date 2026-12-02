@@ -28,34 +28,57 @@ CRS_METERS = gtfs.CRS_METERS
 OUT_DIR = gtfs.ROOT / "data" / "processed"
 
 
-def route_density(
-    day_type: str = "weekday", step_m: float = 10.0, tol_m: float = 12.0
-) -> gpd.GeoDataFrame:
+def day_shapes(day_type: str) -> tuple[gpd.GeoDataFrame, pd.DataFrame]:
+    """Trazos con servicio ese día (en metros) y su tabla ``shape_id`` -> ``base_route``."""
     sr = gtfs.shape_routes(day_type)
     sh = gtfs.shapes()
-    sh = sh[sh["shape_id"].isin(sr["shape_id"])].reset_index(drop=True).to_crs(CRS_METERS)
+    return sh[sh["shape_id"].isin(sr["shape_id"])].reset_index(drop=True).to_crs(CRS_METERS), sr
 
-    # 1) muestreo de puntos a lo largo de cada trazo
-    xs, ys = [], []
-    for geom in sh.geometry:
+
+def sample_cells(sh: gpd.GeoDataFrame, step_m: float = 10.0) -> pd.DataFrame:
+    """Un punto cada ``step_m`` m a lo largo de cada trazo.
+
+    Columnas: ``x``, ``y``, ``shape`` (fila de ``sh``), ``k`` (orden dentro del trazo) y ``cell``
+    (celda de ``step_m`` m, numeradas por primera aparición).
+    """
+    xs, ys, shape, k = [], [], [], []
+    for i, geom in enumerate(sh.geometry):
         dist = np.append(np.arange(0, geom.length, step_m), geom.length)
         pts = shapely.line_interpolate_point(geom, dist)
         xs.append(shapely.get_x(pts))
         ys.append(shapely.get_y(pts))
-    cells = pd.DataFrame({"x": np.concatenate(xs), "y": np.concatenate(ys)})
+        shape.append(np.full(len(dist), i))
+        k.append(np.arange(len(dist)))
+    samples = pd.DataFrame({"x": np.concatenate(xs), "y": np.concatenate(ys),
+                            "shape": np.concatenate(shape), "k": np.concatenate(k)})
+    cx = (samples["x"] // step_m).astype(np.int64)
+    cy = (samples["y"] // step_m).astype(np.int64)
+    samples["cell"] = pd.DataFrame({"cx": cx, "cy": cy}).groupby(["cx", "cy"], sort=False).ngroup()
+    return samples
 
-    # 2) un solo punto por celda
-    cells["cx"] = (cells["x"] // step_m).astype(np.int64)
-    cells["cy"] = (cells["y"] // step_m).astype(np.int64)
-    cells = cells.drop_duplicates(["cx", "cy"]).reset_index(drop=True)
+
+def cell_routes(
+    samples: pd.DataFrame, sh: gpd.GeoDataFrame, sr: pd.DataFrame, tol_m: float = 12.0
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Una fila por celda (su primer punto, en el orden de ``cell``) y los pares
+    (``pt`` = número de celda, ``base_route``) con una ruta base a menos de ``tol_m`` m."""
+    cells = samples.drop_duplicates("cell").reset_index(drop=True)
     points = shapely.points(cells["x"].to_numpy(), cells["y"].to_numpy())
-
-    # 3) rutas base distintas a menos de tol_m de cada punto
     tree = shapely.STRtree(sh.geometry.to_numpy())
     point_idx, shape_idx = tree.query(points, predicate="dwithin", distance=tol_m)
     pairs = pd.DataFrame({"pt": point_idx, "shape_id": sh["shape_id"].to_numpy()[shape_idx]})
     pairs = pairs.merge(sr[["shape_id", "base_route"]], on="shape_id")
-    pairs = pairs.drop_duplicates(["pt", "base_route"])
+    return cells, pairs.drop_duplicates(["pt", "base_route"])
+
+
+def route_density(
+    day_type: str = "weekday", step_m: float = 10.0, tol_m: float = 12.0
+) -> gpd.GeoDataFrame:
+    sh, sr = day_shapes(day_type)
+    # 1) muestreo a lo largo de cada trazo, 2) un solo punto por celda,
+    # 3) rutas base distintas a menos de tol_m de cada punto
+    cells, pairs = cell_routes(sample_cells(sh, step_m), sh, sr, tol_m)
+    points = shapely.points(cells["x"].to_numpy(), cells["y"].to_numpy())
     agg = pairs.groupby("pt")["base_route"].agg(
         n_routes="nunique", routes=lambda s: ",".join(sorted(s, key=lambda r: (len(r), r)))
     )

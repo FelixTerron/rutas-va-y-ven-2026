@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>Rutas por calle · Vanyven</title>
+<meta name="description" content="Cada calle con servicio del Va y Ven de Mérida, coloreada por cuántas rutas distintas pasan por ella.">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/vanyven.css">
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="js/calles.js"></script>
+</head>
+<body class="map-page analysis-page">
+<header class="topbar">
+  <a class="brand" href="./">Vanyven</a>
+  <div class="controls">
+    <div id="day-group" class="seg" role="group" aria-label="Día de servicio"></div>
+  </div>
+</header>
+
+<div class="map-wrap">
+  <div id="map" role="application" aria-label="Mapa de las calles con servicio, coloreadas por número de rutas"></div>
+  <p id="hint" class="hint">Cargando el mapa…</p>
+  <p id="status" class="status" role="status" hidden></p>
+  <aside id="street-panel" class="side-panel" aria-label="Escala y ajustes del mapa" hidden>
+    <div class="panel-head">
+      <div class="panel-head-text">
+        <h2>Rutas por calle</h2>
+        <div class="legend">
+          <div id="ramp" class="ramp" role="img" aria-label="Escala de color: azul con 1 ruta, hasta rojo con 20 o más"></div>
+          <div class="ticks" aria-hidden="true"></div>
+        </div>
+      </div>
+      <button id="street-toggle" class="plain-btn" type="button" aria-expanded="false" aria-controls="street-more">Ver más</button>
+    </div>
+    <div id="street-more" hidden>
+      <label for="min">Calles con al menos <b id="minv">1</b> ruta(s)</label>
+      <input id="min" type="range" min="1" max="20" step="1" value="1">
+      <p id="street-stats" class="small muted"></p>
+      <details class="limits">
+        <summary>Cómo leer este mapa</summary>
+        <ul class="small">
+          <li><b>Cuenta rutas distintas, no camiones:</b> una ruta cuenta una vez aunque tenga dos sentidos o variantes, y el mapa no mide cada cuánto pasa. Es un dato, no una calificación del servicio.</li>
+          <li><b>Una calle cuenta una ruta</b> si su trazo pasa a menos de unos 12 m de ella.</li>
+          <li><b>Servicio programado</b> según el GTFS de la ATY para ese tipo de día, no operación real. Solo aparecen las calles por las que pasa alguna ruta; las que no tienen color no tienen servicio programado ese día.</li>
+          <li><b>Alcance:</b> Mérida y su zona conurbada. Los trazos se simplificaron (3 m) para que la página pese poco; el conteo no cambia.</li>
+        </ul>
+      </details>
+    </div>
+  </aside>
+  <aside id="street-card" class="stop-card street-card" hidden>
+    <button id="card-close" class="close" type="button" aria-label="Cerrar la ficha de la calle">×</button>
+    <h2 id="card-title" role="status"></h2>
+    <ul id="card-routes" class="route-rows" aria-labelledby="card-title"></ul>
+  </aside>
+</div>
+</body>
+</html>

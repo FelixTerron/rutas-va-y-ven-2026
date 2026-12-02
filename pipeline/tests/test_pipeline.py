@@ -23,9 +23,11 @@ from va_y_ven import (
     analysis_data,
     basemap,
     colonias,
+    coverage,
     gtfs,
     population,
     public_data,
+    route_streets,
     serve,
     viewer,
 )
@@ -404,6 +406,26 @@ def test_route_sets_ignore_border_lines_and_corner_clips_and_keep_stop_routes_ap
     out = analysis_data.route_sets(polys, stops, lines)
     assert out["X"] == (1, ["3", "26"], ["40"])  # orden numérico, no de texto
     assert out["Y"] == (1, ["3"], [])  # la ruta 99 está fuera de todo AGEB y no aparece
+
+
+def test_route_streets_share_the_common_stretch_and_do_not_repeat_edges():
+    y = 2_300_000.0
+    sh = gpd.GeoDataFrame({"shape_id": ["a", "b", "a2"]}, crs=32616, geometry=[
+        LineString([(500_000, y), (500_100, y)]),  # ruta 1
+        LineString([(500_050, y), (500_150, y)]),  # ruta 2: comparte los 50 m del medio
+        LineString([(500_000, y), (500_100, y)]),  # otra variante de la ruta 1, idéntica
+    ])
+    sr = pd.DataFrame({"shape_id": ["a", "b", "a2"], "base_route": ["1", "2", "1"]})
+    samples = coverage.sample_cells(sh)
+    cells, pairs = coverage.cell_routes(samples, sh, sr)
+    edges = route_streets.street_edges(samples, cells, pairs)
+    merged = route_streets.merge_by_routes(edges).set_index("routes").geometry.length
+    assert sorted(merged.index) == ["1", "1,2", "2"]
+    assert 40 < merged["1,2"] < 80  # el tramo común (50 m) más lo que alcanza la tolerancia
+    assert abs(merged.sum() - 150) < 15  # cada metro de calle sale una vez, aunque lo usen varias
+    assert len(edges) == len(edges.drop_duplicates("geometry"))
+    # cada arista une dos celdas vecinas: nunca salta un tramo sin servicio
+    assert edges.geometry.length.max() < 15
 
 
 if __name__ == "__main__":

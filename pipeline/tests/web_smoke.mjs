@@ -180,8 +180,8 @@ try {
     await go('/web/index.html');
     const home = await ev('document.body.innerText');
     check(/Abrir el mapa/.test(home), 'inicio: botón «Abrir el mapa»');
-    check(JSON.stringify(await ev('[...document.querySelectorAll("a.big-link")].map(a=>a.getAttribute("href"))')) === '["trayecto.html","mapa.html","analisis.html"]'
-      && /Tu trayecto/.test(home) && /Análisis por zona/.test(home), 'inicio: «Tu trayecto», «Abrir el mapa» y «Análisis por zona» llevan a su página');
+    check(JSON.stringify(await ev('[...document.querySelectorAll("a.big-link")].map(a=>a.getAttribute("href"))')) === '["trayecto.html","mapa.html","calles.html","analisis.html"]'
+      && /Tu trayecto/.test(home) && /Rutas por calle/.test(home) && /Análisis por zona/.test(home), 'inicio: «Tu trayecto», «Abrir el mapa», «Rutas por calle» y «Análisis por zona» llevan a su página');
     check(/no recopila datos sobre cómo usas el transporte público: ni qué rutas tomas, ni de dónde a dónde, ni a qué hora/.test(home), 'inicio: aviso de privacidad aprobado');
     check(/no pertenece ni está afiliado a la ATY, a ningún gobierno ni a ningún partido político/.test(home), 'inicio: aviso de independencia');
     check(/ATY \(GTFS\)/.test(home) && /OpenStreetMap/.test(home) && /Protomaps/.test(home), 'inicio: fuentes citadas (ATY, OpenStreetMap, Protomaps)');
@@ -358,6 +358,72 @@ try {
       check(await noOverflow(), 'análisis: nada se sale del ancho de la pantalla');
       check(await creditsOk(['INEGI', 'OpenStreetMap', 'Protomaps', 'ATY']), 'análisis: el ícono (i) del mapa trae la no afiliación y todas las fuentes, y no hay pie aparte');
       check(await ev('[...document.querySelectorAll("#day-group button, #zone-clear, #mun-select")].every(e=>e.getBoundingClientRect().height>=44)'), 'análisis: los controles miden al menos 44 px de alto');
+    }
+
+    // Rutas por calle
+    const streetsFile = JSON.parse(await readFile(join(root, 'data/processed/public/calles/weekday.json'), 'utf8'));
+    await go('/web/calles.html');
+    if (await waitFor('!!window.vanyven && !!vanyven.streets && !!vanyven.map.getLayer("calles-line")', 'la vista de rutas por calle y su capa')) {
+      const sLoaded = new Set(served.keys());
+      check([...sLoaded].some(p => p.endsWith('calles/weekday.json')) && ![...sLoaded].some(p => /saturday|sunday|analysis|\/routes\//.test(p)),
+        'calles: al abrir solo se pide el archivo del día hábil', [...sLoaded].filter(p => p.includes('public')).map(p => p.split('/').pop()).join(', '));
+      const fs = streetsFile.features;
+      check(fs.length > 500 && fs.every(f => f.properties.n === f.properties.r.split(',').length && f.properties.r.split(',').every(r => streetsFile.routes[r]))
+        && Math.max(...fs.map(f => f.properties.n)) <= streetsFile.stats.max,
+        'calles: cada tramo trae sus rutas, n coincide con la lista y todas tienen nombre y color', `${fs.length} combinaciones, máx ${streetsFile.stats.max}`);
+      const sPanelOpen = () => ev('document.getElementById("street-toggle").getAttribute("aria-expanded")==="true"');
+      check(await visible('#street-panel') && await sPanelOpen() === !vp.mobile && await ev('[...document.querySelectorAll(".ticks span")].map(s=>s.textContent).join(" ")') === '1 2 4 8 14 20+'
+        && await ev('!!document.getElementById("ramp").style.background'),
+        'calles: la escala de color (1 a 20+) se ve siempre; el panel empieza cerrado en celular y abierto en escritorio');
+      if (vp.mobile) await ev('document.getElementById("street-toggle").click()');
+      const panelText = await ev('document.getElementById("street-panel").textContent');
+      check(/km de calle con servicio/.test(panelText) && /no una calificación del servicio/.test(panelText) && !/bueno|malo|buena|mala|deficiente|aceptable|frecuente|insuficiente/i.test(panelText),
+        'calles: el panel da las cifras del día, aclara que no califica y no usa palabras de calificación');
+
+      // El deslizador esconde las calles con pocas rutas
+      await ev('vanyven.streets.setMin(8)');
+      await waitFor('(()=>{const n=vanyven.map.queryRenderedFeatures({layers:["calles-line"]}).map(f=>f.properties.n);return n.length>0&&n.every(x=>x>=8)})()', 'solo calles con 8 o más a la vista');
+      const shown = await ev('vanyven.map.queryRenderedFeatures({layers:["calles-line"]}).map(f=>f.properties.n)');
+      check(shown.length > 0 && shown.every(n => n >= 8) && shown.includes(8) && await ev('document.getElementById("minv").textContent') === '8',
+        'calles: «al menos 8 rutas» deja solo calles con 8 o más', `${shown.length} trozos`);
+      await ev('vanyven.streets.setMin(1)');
+
+      // Un toque sobre una calle abre su ficha con las rutas
+      const mid = fs.filter(f => f.properties.n >= 6).map(f => { const c = f.geometry.type === 'LineString' ? f.geometry.coordinates : f.geometry.coordinates[0]; return [f, c[Math.floor(c.length / 2)]]; })[0];
+      check(!!mid, 'prueba: hay una calle con 6 o más rutas para tocar');
+      if (mid) {
+        const sRect = await ev('(()=>{const r=document.getElementById("map").getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()');
+        await ev(`vanyven.map.jumpTo({center:${JSON.stringify(mid[1])},zoom:16})`);
+        await waitFor('vanyven.map.queryRenderedFeatures({layers:["calles-line"]}).length>0', 'calles a la vista');
+        await sleep(400);
+        const cx = sRect[0] + sRect[2] / 2, cy = sRect[1] + sRect[3] / 2;
+        await tap(cx, cy);
+        if (await waitFor('vanyven.streets.cardOpen()', 'ficha de la calle')) {
+          const title = await ev('document.getElementById("card-title").textContent'), rows = await ev('[...document.querySelectorAll("#card-routes li")].map(l=>l.firstChild.textContent)');
+          check(new RegExp(`^${rows.length} rutas pasan por esta calle$`).test(title) && rows.length >= mid[0].properties.n && rows.every(r => streetsFile.routes[r])
+            && (await ev('document.querySelector("#card-routes li").textContent')).includes(streetsFile.routes[rows[0]][0]),
+            'calles: un toque sobre una calle muestra cuántas rutas pasan y cuáles (número, color y nombre)', `${rows.length} rutas`);
+          check(vp.mobile ? !(await visible('#street-panel')) : await visible('#street-panel'),
+            'calles: en celular la ficha ocupa el lugar del panel; en escritorio conviven');
+          check(await ev('location.search') === '' && await ev('location.hash') === '' && [...served.keys()].every(p => sLoaded.has(p)),
+            'calles: tocar una calle no escribe nada en la dirección ni pide archivos nuevos');
+          check(await noOverflow(), 'calles: con la ficha abierta nada se sale del ancho');
+        }
+        await ev('vanyven.map.jumpTo({center:[-89.0,20.5],zoom:12})');
+        await sleep(500);
+        await tap(cx, cy);
+        check(await waitFor('!vanyven.streets.cardOpen()', 'ficha cerrada al tocar donde no hay calle') && await visible('#street-panel'), 'calles: tocar donde no hay calle cierra la ficha');
+      }
+
+      // Cambiar de día carga el archivo de ese día
+      await ev('vanyven.streets.setDay("sunday")');
+      await waitFor('vanyven.streets.day()==="sunday"', 'cambio a domingo');
+      const sun = await ev('vanyven.streets.data().stats');
+      check(await ev('vanyven.map.getSource("calles").serialize().data.day') === 'sunday' && [...served.keys()].some(p => p.endsWith('calles/sunday.json')) && sun.km !== streetsFile.stats.km
+        && await ev('document.querySelector("#day-group button[data-day=sunday]").getAttribute("aria-pressed")') === 'true' && /Domingo/.test(await ev('document.getElementById("street-stats").textContent')),
+        'calles: al cambiar a domingo se carga su archivo, el mapa y las cifras cambian', `${streetsFile.stats.km} -> ${sun.km} km`);
+      check(await noOverflow() && await ev('[...document.querySelectorAll("#day-group button, #min, #street-toggle")].every(e=>e.getBoundingClientRect().height>=44)'), 'calles: nada se sale del ancho y los controles miden al menos 44 px');
+      check(await creditsOk(['ATY', 'Protomaps', 'OpenStreetMap']), 'calles: el ícono (i) del mapa trae la no afiliación y las fuentes, y no hay pie aparte');
     }
 
     // Mapa vacío y selector
