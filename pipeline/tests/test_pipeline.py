@@ -6,6 +6,8 @@ Uso (desde la raíz del repo):  PYTHONPATH=pipeline uv run python pipeline/tests
 
 from __future__ import annotations
 
+import gzip
+import sqlite3
 import tempfile
 import threading
 import urllib.error
@@ -16,10 +18,12 @@ from pathlib import Path
 import geopandas as gpd
 import numpy as np
 import pandas as pd
+import shapely
 from shapely.geometry import LineString, Point, box
 
 from va_y_ven import (
     access,
+    access_tiles,
     analysis_data,
     basemap,
     colonias,
@@ -105,6 +109,11 @@ def test_walk_uses_shortest_of_parallel_ways():
         access.walk_edges = original
     on_2_3 = walk[walk.geometry.x > 110]
     assert on_2_3["walk_m"].min() <= 125, on_2_3["walk_m"].min()  # con el bug salía ~236
+    # ``edge`` es la fila del tramo y ``k`` el orden de la muestra, en el punto medio de su pedazo
+    straight = walk[walk["edge"] == 0].sort_values("k")
+    assert list(straight["k"]) == [0, 1, 2, 3], list(straight["k"])
+    assert list(straight.geometry.x.round(1)) == [12.5, 37.5, 62.5, 87.5]
+    assert set(walk["edge"]) == {0, 1, 2}, set(walk["edge"])  # el tramo curvo (fila 2) también
 
 
 def test_peak_trips_count_distinct_trips_in_window_across_routes():
@@ -426,6 +435,160 @@ def test_route_streets_share_the_common_stretch_and_do_not_repeat_edges():
     assert len(edges) == len(edges.drop_duplicates("geometry"))
     # cada arista une dos celdas vecinas: nunca salta un tramo sin servicio
     assert edges.geometry.length.max() < 15
+
+
+def _runs(edges, ks, walks, lengths):
+    points = pd.DataFrame({"edge": edges, "k": ks, "walk_m": walks})
+    return access_tiles.runs(points, np.array(lengths, dtype=float))
+
+
+def test_access_classes_and_runs_split_on_class_change_and_on_skipped_samples():
+    classes = access_tiles.classes(np.array([0, 200, 201, 400, 800, 2000, 2001, 9999]))
+    assert list(classes) == [0, 0, 1, 1, 2, 3, 4, 4]  # cada borde pertenece a su clase
+    # tramo 0 de 100 m (4 muestras de 25 m) y tramo 1 de 30 m (1 muestra de 30 m)
+    t = _runs([0, 0, 0, 0, 1], [0, 1, 2, 3, 0], [100, 150, 300, 350, 9999], [100, 30])
+    assert t[["edge", "a", "b", "cls", "whole"]].values.tolist() == [
+        [0, 0, 50, 0, False], [0, 50, 100, 1, False], [1, 0, 30, 4, True]]
+    # el filtro de distancia quitó la muestra 2: la corrida no puede cruzar el hueco
+    t = _runs([0, 0, 0], [0, 1, 3], [100, 100, 100], [100])
+    assert t[["a", "b", "whole"]].values.tolist() == [[0, 50, False], [75, 100, False]]
+    # todo el tramo con una sola clase: ``whole``
+    assert _runs([0, 0], [0, 1], [100, 100], [50])["whole"].tolist() == [True]
+    try:
+        _runs([1, 0], [0, 0], [100, 100], [10, 10])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Los puntos desordenados deben rechazarse")
+
+
+def test_access_run_lines_cut_the_edge_geometry_without_gaps_at_the_ends():
+    line = LineString([(0, 0), (100, 0)])
+    t = _runs([0, 0, 0, 0], [0, 1, 2, 3], [100, 100, 300, 300], [100])
+    first, second = access_tiles.run_lines(t, np.array([line], dtype=object))
+    assert (first.coords[0], first.coords[-1]) == ((0.0, 0.0), (50.0, 0.0))  # llega a la esquina
+    assert (second.coords[0], second.coords[-1]) == ((50.0, 0.0), (100.0, 0.0))
+    whole = access_tiles.run_lines(_runs([0, 0], [0, 1], [100, 100], [50]),
+                                   np.array([LineString([(0, 0), (50, 0)])], dtype=object))
+    assert whole[0].length == 50
+
+
+def _varint_at(buf, i):
+    n = shift = 0
+    while True:
+        b = buf[i]
+        i, n, shift = i + 1, n | (b & 0x7F) << shift, shift + 7
+        if b < 0x80:
+            return n, i
+
+
+def _fields(buf):
+    """Lector mínimo de protobuf: (número, valor) con bytes para los campos con largo."""
+    i = 0
+    while i < len(buf):
+        key, i = _varint_at(buf, i)
+        if key & 7 == 0:
+            value, i = _varint_at(buf, i)
+        else:
+            size, i = _varint_at(buf, i)
+            value, i = buf[i:i + size], i + size
+        yield key >> 3, value
+
+
+def _decode_tile(data):
+    """(nombre de la capa, extensión, [(clase, [línea, ...]), ...]) de una tesela MVT nuestra."""
+    (_, layer), = _fields(data)
+    name, extent, values, features = None, None, [], []
+    for number, value in _fields(layer):
+        if number == 1:
+            name = value.decode()
+        elif number == 5:
+            extent = value
+        elif number == 4:
+            values.append(dict(_fields(value))[5])
+        elif number == 2:
+            f = dict(_fields(value))
+            tags, i = [], 0
+            while i < len(f[2]):
+                n, i = _varint_at(f[2], i)
+                tags.append(n)
+            assert f[3] == 2 and tags[0] == 0  # LINESTRING con la clave «c»
+            words, i = [], 0
+            while i < len(f[4]):
+                n, i = _varint_at(f[4], i)
+                words.append(n)
+            lines, cx, cy, i = [], 0, 0, 0
+            while i < len(words):
+                assert words[i] == 9  # MoveTo ×1
+                cx, cy = cx + _unzig(words[i + 1]), cy + _unzig(words[i + 2])
+                line, count = [(cx, cy)], words[i + 3] >> 3
+                assert words[i + 3] & 7 == 2
+                for j in range(count):
+                    cx += _unzig(words[i + 4 + 2 * j])
+                    cy += _unzig(words[i + 5 + 2 * j])
+                    line.append((cx, cy))
+                lines.append(line)
+                i += 4 + 2 * count
+            features.append((values[tags[1]], lines))
+    return name, extent, features
+
+
+def _unzig(n):
+    return (n >> 1) ^ -(n & 1)
+
+
+def test_mvt_bytes_follow_the_spec_for_one_line():
+    """Bytes calculados a mano con la especificación MVT 2.1, sin usar el codificador."""
+    line = np.array([[0, 0], [10, -10]])
+    geometry = bytes([9, 0, 0, 10, 20, 19])  # MoveTo(0,0); LineTo(+10,-10) con zigzag 20 y 19
+    # propiedad c = valor 1; tipo LINESTRING (2); geometría
+    feature = bytes([0x12, 2, 0, 1, 0x18, 2, 0x22, len(geometry)]) + geometry
+    layer = bytes([0x78, 2, 0x0A, 6]) + b"acceso" + bytes([0x28, 0x80, 0x20, 0x1A, 1]) + b"c"
+    for v in range(5):
+        layer += bytes([0x22, 2, 0x28, v])
+    layer += bytes([0x12, len(feature)]) + feature
+    assert access_tiles.encode_tile({1: [line]}) == bytes([0x1A, len(layer)]) + layer
+
+
+def test_mvt_roundtrip_keeps_every_line_and_class():
+    a = np.array([[0, 0], [100, 50], [4095, 4095]])
+    b = np.array([[-16, 7], [20, 7]])  # el buffer deja coordenadas negativas
+    c = np.array([[500, 500], [500, 600]])
+    name, extent, features = _decode_tile(access_tiles.encode_tile({0: [a, b], 4: [c]}))
+    assert (name, extent) == ("acceso", 4096)
+    assert features == [(0, [[tuple(p) for p in a], [tuple(p) for p in b]]),
+                        (4, [[tuple(p) for p in c]])]
+
+
+def test_tiles_keep_a_line_across_a_tile_edge_in_both_tiles_and_skip_empty_ones():
+    # a zoom 1 hay 4 teselas; la línea cruza de la 0/0 a la 1/0 (x = 0 en Web Mercator)
+    lines = [LineString([(-3e6, 1e7), (3e6, 1e7)]), LineString([(5e6, -1e7), (6e6, -1e7)])]
+    geoms = np.array(lines, dtype=object)
+    cls = np.array([2, 3])
+    tree = shapely.STRtree(geoms)
+    left = _decode_tile(access_tiles.make_tile(geoms, cls, tree, 1, 0, 0))[2]
+    right = _decode_tile(access_tiles.make_tile(geoms, cls, tree, 1, 1, 0))[2]
+    assert [c for c, _ in left] == [2] and [c for c, _ in right] == [2]  # la otra no entra
+    (_, (l_line,)), (_, (r_line,)) = left[0], right[0]
+    assert l_line[-1][0] > 4096 and r_line[0][0] < 0  # pasa del borde (buffer): sin hueco
+    assert access_tiles.make_tile(geoms, cls, tree, 1, 0, 1) is None  # abajo a la izquierda: nada
+    assert access_tiles.make_tile(geoms, cls, tree, 1, 1, 1) is not None  # la segunda línea
+
+
+
+def test_mbtiles_store_rows_in_tms_order_and_pmtiles_metadata_is_complete():
+    tiles = {(2, 1, 0): gzip.compress(b"x"), (3, 5, 6): gzip.compress(b"y")}
+    with tempfile.TemporaryDirectory() as tmp:
+        bounds = (-90.0, 20.0, -89.0, 21.0)
+        path = access_tiles.write_mbtiles(Path(tmp) / "t.mbtiles", tiles, bounds)
+        db = sqlite3.connect(path)
+        rows = db.execute("SELECT zoom_level, tile_column, tile_row FROM tiles ORDER BY 1")
+        rows = rows.fetchall()
+        meta = dict(db.execute("SELECT name, value FROM metadata"))
+        db.close()
+    assert rows == [(2, 1, 3), (3, 5, 1)]  # fila TMS = 2**z - 1 - y
+    assert (meta["format"], meta["minzoom"], meta["maxzoom"]) == ("pbf", "2", "3")
+    assert '"id": "acceso"' in meta["json"]
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ Método:
 4. Se muestrea cada ``step_m`` metros de calle; la distancia de un punto es
    ``min(d_u + s, d_v + (L - s))`` y, si hay paradas en el mismo tramo, ``|s - s_parada| + desvío``.
 
-Salida: ``data/processed/access_<day_type>.gpkg`` (puntos EPSG:4326 con ``walk_m``;
+Salida: ``data/processed/access_<day_type>.gpkg`` (puntos EPSG:4326 con ``walk_m``, ``edge``, ``k``;
 ``UNREACHED_M`` = más lejos que ``MAX_M`` o sin conexión). Solo se conservan puntos a
 <= ``KEEP_RADIUS_M`` en línea recta de una parada, para no mostrar caminos rurales lejanos del
 área de servicio.
@@ -128,8 +128,11 @@ def walk_access(
     near = stop_tree.nearest(points)
     keep = shapely.distance(points, stop_pts[near]) <= KEEP_RADIUS_M
 
+    # ``edge`` (fila de ``walk_edges()``) y ``k`` (orden sobre ese tramo) dejan unir los puntos
+    # vecinos en líneas, p. ej. para las teselas de la web.
     out = gpd.GeoDataFrame(
-        {"walk_m": np.round(walk[keep]).astype(int)}, geometry=points[keep], crs=CRS_METERS
+        {"walk_m": np.round(walk[keep]).astype(int), "edge": e_idx[keep], "k": k[keep]},
+        geometry=points[keep], crs=CRS_METERS,
     )
     info = {"stops": int(ok.sum()), "stops_dropped": dropped, "step_m": step_m,
             "edges": len(edges), "nodes_reached": len(dist)}
