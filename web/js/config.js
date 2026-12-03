@@ -46,3 +46,15 @@ export const STREETS_BASE = `${DATA_BASE}/calles`;
 export const STREETS_RAMP = [[1, '#5b8def'], [2, '#2ec4b6'], [4, '#9be15d'], [8, '#ffd23f'], [14, '#ff8c42'], [20, '#ff2e63']];
 export const STREETS_CREDITS = [INDEPENDENT, 'Trazos de las rutas: ATY (GTFS), servicio programado.', 'Mapa: Protomaps.'];
 export const ZONE_COLOR = '#0a6c5b';  // relleno y contorno de la zona elegida (el verde de la web)
+
+// Acceso a paraderos (generado por pipeline/va_y_ven/access_tiles.py): clases de distancia caminando al paradero
+// más cercano, las mismas colores y cortes del visor local. ``tick``: etiqueta corta de la escala.
+export const ACCESS_BASE = `${DATA_BASE}/acceso`;
+export const ACCESS_CLASSES = [
+  { label: '200 m o menos', tick: '≤200 m', color: '#2ec4b6', phrase: 'A 200 m o menos caminando' },
+  { label: '201 a 400 m', tick: '≤400', color: '#9be15d', phrase: 'De 201 a 400 m caminando' },
+  { label: '401 a 800 m', tick: '≤800', color: '#ffd23f', phrase: 'De 401 a 800 m caminando' },
+  { label: '801 a 2000 m', tick: '≤2000', color: '#ff8c42', phrase: 'De 801 a 2000 m caminando' },
+  { label: 'Más de 2 km o sin conexión', tick: '+2 km', color: '#ff2e63', phrase: 'A más de 2 km caminando, o sin conexión con la red' },
+];
+export const ACCESS_CREDITS = [INDEPENDENT, 'Paraderos y rutas: ATY (GTFS), servicio programado.', 'Población: INEGI, Censo de Población y Vivienda 2020 (análisis propio).', 'Calles y mapa: Protomaps.'];

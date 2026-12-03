@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>Acceso a paraderos · Vanyven</title>
+<meta name="description" content="Qué tan lejos queda, caminando, el paradero más cercano del Va y Ven de Mérida desde cada calle, y cuánta gente vive a cada distancia.">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="css/vanyven.css">
+<script src="vendor/maplibre-gl.js"></script>
+<script type="module" src="js/acceso.js"></script>
+</head>
+<body class="map-page analysis-page">
+<header class="topbar">
+  <a class="brand" href="./">Vanyven</a>
+  <div class="controls">
+    <div id="day-group" class="seg" role="group" aria-label="Día de servicio"></div>
+  </div>
+</header>
+
+<div class="map-wrap">
+  <div id="map" role="application" aria-label="Mapa de las calles coloreadas por la distancia caminando al paradero más cercano"></div>
+  <p id="hint" class="hint">Cargando el mapa…</p>
+  <p id="status" class="status" role="status" hidden></p>
+  <aside id="access-panel" class="side-panel" aria-label="Escala y cifras del acceso a paraderos" hidden>
+    <div class="panel-head">
+      <div class="panel-head-text">
+        <h2>Acceso a paraderos</h2>
+        <p id="access-brief" class="small muted"></p>
+        <div class="legend">
+          <div id="classbar" class="classbar" role="img" aria-label="Escala de color de la distancia caminando al paradero más cercano: de turquesa, 200 m o menos, a rojo, más de 2 km o sin conexión"></div>
+          <div id="classticks" class="ticks classticks" aria-hidden="true"></div>
+        </div>
+      </div>
+      <button id="access-toggle" class="plain-btn" type="button" aria-expanded="false" aria-controls="access-more">Ver más</button>
+    </div>
+    <div id="access-more" hidden>
+      <table class="class-table">
+        <caption class="small muted">Distancia caminando al paradero más cercano</caption>
+        <thead><tr><th scope="col"><span class="small">Clase</span></th><th scope="col">Personas</th><th scope="col">Calle</th></tr></thead>
+        <tbody id="access-rows"></tbody>
+      </table>
+      <p id="access-range" class="small"></p>
+      <p id="access-stats" class="small muted"></p>
+      <details class="limits">
+        <summary>Cómo leer este mapa</summary>
+        <ul class="small">
+          <li><b>Es la distancia caminando por las calles de OpenStreetMap</b> hasta el paradero más cercano con servicio ese día. Si en OpenStreetMap faltan calles, hay cruces mal conectados o barreras (vías del tren, avenidas sin cruce), la distancia puede salir mayor a la real.</li>
+          <li><b>Solo cuenta la cercanía.</b> No considera cada cuánto pasan los camiones, la hora, el sentido de la ruta (el paradero puede servir solo al lado contrario), el destino ni los transbordos. Es un dato, no una calificación del servicio.</li>
+          <li><b>«Calle»</b> es el porcentaje de longitud de calle: una calle sin casas cuenta igual que una densa. <b>«Personas»</b> pondera con el Censo.</li>
+          <li><b>«Más de 2 km o sin conexión»</b> junta calles lejanas y calles desconectadas de la red. Un paradero a más de 150 m de cualquier calle de OpenStreetMap no se usa en el cálculo.</li>
+          <li><b>Población:</b> INEGI, Censo de Población y Vivienda 2020 (habitantes por manzana urbana). Los porcentajes, los rangos y la asignación a calles son un análisis propio de este proyecto, no cifras del INEGI, y el INEGI no los avala. El Censo tiene seis años y cuenta dónde vive la gente, no dónde trabaja o estudia.</li>
+          <li><b>La zona</b> son las manzanas urbanas dentro del área de la red peatonal (paraderos con servicio y unos 2 km alrededor); la población rural no entra porque no tiene cifras por manzana. Por eso los porcentajes dependen de dónde se trace la zona.</li>
+          <li><b>No hay una única forma correcta de asignar la distancia.</b> La cifra central da a cada manzana la distancia de la calle más cercana a su centro. El rango sale de repetir el cálculo suponiendo que la gente sale por la mejor o por la peor calle del borde de su manzana.</li>
+          <li><b>Servicio programado</b> según el GTFS de la ATY para ese tipo de día, no operación real. Alcance: Mérida y su zona conurbada.</li>
+        </ul>
+      </details>
+    </div>
+  </aside>
+  <aside id="access-card" class="stop-card street-card" hidden>
+    <button id="card-close" class="close" type="button" aria-label="Cerrar la ficha">×</button>
+    <h2 id="card-title" role="status"></h2>
+    <h3 id="card-sub"></h3>
+    <h4 id="card-routes-h" hidden>Rutas que paran aquí</h4>
+    <ul id="card-routes" class="route-rows" aria-labelledby="card-routes-h" hidden></ul>
+  </aside>
+</div>
+</body>
+</html>

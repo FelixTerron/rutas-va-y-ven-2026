@@ -102,6 +102,7 @@ async function main() {
     },
     onError() { say(statusEl, 'No se pudieron cargar los datos de ese día. Intenta de nuevo.'); },
   });
+  map.resize();  // los botones de día agrandan la barra de arriba: el lienzo se ajusta a lo que quedó
 
   await loaded;
   map.addSource('calles', { type: 'geojson', data });

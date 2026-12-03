@@ -80,6 +80,7 @@ async function main() {
     onChange(loadedDay) { say(statusEl, ''); data = loadedDay; render(); },
     onError() { say(statusEl, 'No se pudieron cargar los datos de ese día. Intenta de nuevo.'); },
   });
+  map.resize();  // los botones de día agrandan la barra de arriba: el lienzo se ajusta a lo que quedó
   const first = document.createElement('option');
   first.value = ''; first.textContent = 'Sumar un municipio completo…';
   munSelect.append(first);

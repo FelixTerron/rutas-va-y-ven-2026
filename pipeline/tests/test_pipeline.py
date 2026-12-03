@@ -554,8 +554,8 @@ def test_mvt_roundtrip_keeps_every_line_and_class():
     a = np.array([[0, 0], [100, 50], [4095, 4095]])
     b = np.array([[-16, 7], [20, 7]])  # el buffer deja coordenadas negativas
     c = np.array([[500, 500], [500, 600]])
-    name, extent, features = _decode_tile(access_tiles.encode_tile({0: [a, b], 4: [c]}))
-    assert (name, extent) == ("acceso", 4096)
+    name, extent, features = _decode_tile(access_tiles.encode_tile({0: [a, b], 4: [c]}, 2048))
+    assert (name, extent) == ("acceso", 2048)
     assert features == [(0, [[tuple(p) for p in a], [tuple(p) for p in b]]),
                         (4, [[tuple(p) for p in c]])]
 
@@ -570,7 +570,9 @@ def test_tiles_keep_a_line_across_a_tile_edge_in_both_tiles_and_skip_empty_ones(
     right = _decode_tile(access_tiles.make_tile(geoms, cls, tree, 1, 1, 0))[2]
     assert [c for c, _ in left] == [2] and [c for c, _ in right] == [2]  # la otra no entra
     (_, (l_line,)), (_, (r_line,)) = left[0], right[0]
-    assert l_line[-1][0] > 4096 and r_line[0][0] < 0  # pasa del borde (buffer): sin hueco
+    units = access_tiles.extent(1)  # a zoom 1 la resolución es la de zoom bajo
+    assert l_line[-1][0] > units and r_line[0][0] < 0  # pasa del borde (buffer): sin hueco
+    assert _decode_tile(access_tiles.make_tile(geoms, cls, tree, 1, 0, 0))[1] == units
     assert access_tiles.make_tile(geoms, cls, tree, 1, 0, 1) is None  # abajo a la izquierda: nada
     assert access_tiles.make_tile(geoms, cls, tree, 1, 1, 1) is not None  # la segunda línea
 
@@ -589,6 +591,18 @@ def test_mbtiles_store_rows_in_tms_order_and_pmtiles_metadata_is_complete():
     assert rows == [(2, 1, 3), (3, 5, 1)]  # fila TMS = 2**z - 1 - y
     assert (meta["format"], meta["minzoom"], meta["maxzoom"]) == ("pbf", "2", "3")
     assert '"id": "acceso"' in meta["json"]
+
+
+def test_access_stop_rows_clean_names_round_coordinates_and_keep_route_order():
+    stops = gpd.GeoDataFrame(
+        {"stop_id": ["10", "11"], "stop_name": ["Parque Caucel_2050", np.nan],
+         "route_list": ["3,26,100", "9"]},
+        geometry=[Point(-89.123456789, 20.987654321), Point(-89.5, 21.0)], crs=4326,
+    )
+    assert access_tiles.stop_rows(stops) == [
+        ["10", 20.98765, -89.12346, "Parque Caucel", "3,26,100"],  # [id, lat, lon, nombre, rutas]
+        ["11", 21.0, -89.5, "", "9"],  # un nombre vacío en el GTFS queda como texto vacío
+    ]
 
 
 if __name__ == "__main__":

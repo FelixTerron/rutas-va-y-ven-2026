@@ -33,6 +33,7 @@ const check = (ok, what, detail = '') => {
 
 // --- Servidor: solo /web/ y /data/processed/public/; anota cuánto pesó (comprimido) cada archivo
 const served = new Map();
+const wire = new Map();  // bytes enviados por rangos (PMTiles), por archivo: el peso real de lo que baja el mapa
 const allowed = [join(root, 'web') + sep, join(root, 'data/processed/public') + sep];
 const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -47,6 +48,7 @@ const server = createServer(async (req, res) => {
     const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');  // PMTiles pide el mapa por rangos
     if (!m) return res.writeHead(200, { 'Content-Type': type }).end(body);
     const a = +m[1], b = m[2] === '' ? body.length - 1 : Math.min(+m[2], body.length - 1);
+    wire.set(path, (wire.get(path) ?? 0) + (b - a + 1));
     res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${a}-${b}/${body.length}` }).end(body.subarray(a, b + 1));
   } catch { res.writeHead(404).end('no'); }
 });
@@ -143,7 +145,7 @@ try {
     for (let t = 0; t < ms; t += 250) { if (await ev(expr)) return true; await sleep(250); }
     check(false, `tiempo agotado esperando: ${what}`); return false;
   };
-  const go = async url => { served.clear(); await send('Page.navigate', { url: base + url }); await waitFor('document.readyState==="complete"', 'carga de ' + url); };
+  const go = async url => { served.clear(); wire.clear(); await send('Page.navigate', { url: base + url }); await waitFor('document.readyState==="complete"', 'carga de ' + url); };
   const visible = sel => ev(`(()=>{const e=document.querySelector(${JSON.stringify(sel)});return !!e && !e.hidden && e.getBoundingClientRect().height>0})()`);
   const apart = (a, b) => ev(`(()=>{const x=document.querySelector(${JSON.stringify(a)}).getBoundingClientRect(),y=document.querySelector(${JSON.stringify(b)}).getBoundingClientRect();
     return x.right<=y.left||y.right<=x.left||x.bottom<=y.top||y.bottom<=x.top})()`);
@@ -165,6 +167,9 @@ try {
       }
     };
 
+    // El lienzo del mapa debe medir lo mismo que su contenedor (si no, el centro del mapa queda corrido)
+    const canvasFits = () => ev('(()=>{const m=vanyven.map,c=m.getCanvas(),k=m.getContainer();return c.clientHeight===k.clientHeight&&c.clientWidth===k.clientWidth})()');
+
     // Créditos: dentro del ícono (i) del mapa (compacto: cerrado hasta tocarlo), sin pie aparte
     const creditsOk = async words => {
       const t = await ev('(()=>{const a=document.querySelector(".maplibregl-ctrl-attrib");return a&&{compact:a.classList.contains("maplibregl-compact")&&!a.classList.contains("maplibregl-compact-show"),text:a.textContent,footer:!!document.querySelector("footer, details.credits")}})()');
@@ -180,8 +185,9 @@ try {
     await go('/web/index.html');
     const home = await ev('document.body.innerText');
     check(/Abrir el mapa/.test(home), 'inicio: botón «Abrir el mapa»');
-    check(JSON.stringify(await ev('[...document.querySelectorAll("a.big-link")].map(a=>a.getAttribute("href"))')) === '["trayecto.html","mapa.html","calles.html","analisis.html"]'
-      && /Tu trayecto/.test(home) && /Rutas por calle/.test(home) && /Análisis por zona/.test(home), 'inicio: «Tu trayecto», «Abrir el mapa», «Rutas por calle» y «Análisis por zona» llevan a su página');
+    check(JSON.stringify(await ev('[...document.querySelectorAll("a.big-link")].map(a=>a.getAttribute("href"))')) === '["trayecto.html","mapa.html","calles.html","acceso.html","analisis.html"]'
+      && /Tu trayecto/.test(home) && /Rutas por calle/.test(home) && /Acceso a paraderos/.test(home) && /Análisis por zona/.test(home),
+      'inicio: «Tu trayecto», «Abrir el mapa», «Rutas por calle», «Acceso a paraderos» y «Análisis por zona» llevan a su página');
     check(/no recopila datos sobre cómo usas el transporte público: ni qué rutas tomas, ni de dónde a dónde, ni a qué hora/.test(home), 'inicio: aviso de privacidad aprobado');
     check(/no pertenece ni está afiliado a la ATY, a ningún gobierno ni a ningún partido político/.test(home), 'inicio: aviso de independencia');
     check(/ATY \(GTFS\)/.test(home) && /OpenStreetMap/.test(home) && /Protomaps/.test(home), 'inicio: fuentes citadas (ATY, OpenStreetMap, Protomaps)');
@@ -296,6 +302,7 @@ try {
       const bodyText = await ev('document.getElementById("zone-panel").innerText');
       check(await visible('#zone-body') && new RegExp(`Tu zona: ${allIds.length.toLocaleString('es-MX')} AGEB`).test(bodyText) && /Población/.test(bodyText) && /Paraderos/.test(bodyText) && /Con paradero en la zona/.test(bodyText) && /Acceso a pie/.test(bodyText),
         'análisis: el panel muestra población, acceso a pie, paraderos y las dos listas de rutas');
+      check(await canvasFits(), 'análisis: el lienzo del mapa mide lo mismo que su contenedor');
       check(!/bueno|malo|buena|mala|deficiente|aceptable|frecuente|insuficiente/i.test(bodyText), 'análisis: el panel informa y no califica el servicio');
       check(await ev('location.search') === '' && await ev('location.hash') === '' && [...served.keys()].every(p => aLoaded.has(p)),
         'análisis: elegir una zona no escribe nada en la dirección ni pide archivos nuevos');
@@ -375,6 +382,7 @@ try {
       check(await visible('#street-panel') && await sPanelOpen() === !vp.mobile && await ev('[...document.querySelectorAll(".ticks span")].map(s=>s.textContent).join(" ")') === '1 2 4 8 14 20+'
         && await ev('!!document.getElementById("ramp").style.background'),
         'calles: la escala de color (1 a 20+) se ve siempre; el panel empieza cerrado en celular y abierto en escritorio');
+      check(await canvasFits(), 'calles: el lienzo del mapa mide lo mismo que su contenedor');
       if (vp.mobile) await ev('document.getElementById("street-toggle").click()');
       const panelText = await ev('document.getElementById("street-panel").textContent');
       check(/km de calle con servicio/.test(panelText) && /no una calificación del servicio/.test(panelText) && !/bueno|malo|buena|mala|deficiente|aceptable|frecuente|insuficiente/i.test(panelText),
@@ -424,6 +432,98 @@ try {
         'calles: al cambiar a domingo se carga su archivo, el mapa y las cifras cambian', `${streetsFile.stats.km} -> ${sun.km} km`);
       check(await noOverflow() && await ev('[...document.querySelectorAll("#day-group button, #min, #street-toggle")].every(e=>e.getBoundingClientRect().height>=44)'), 'calles: nada se sale del ancho y los controles miden al menos 44 px');
       check(await creditsOk(['ATY', 'Protomaps', 'OpenStreetMap']), 'calles: el ícono (i) del mapa trae la no afiliación y las fuentes, y no hay pie aparte');
+    }
+
+    // Acceso a paraderos
+    const accessFile = JSON.parse(await readFile(join(root, 'data/processed/public/acceso/weekday.json'), 'utf8'));
+    const accessSunday = JSON.parse(await readFile(join(root, 'data/processed/public/acceso/sunday.json'), 'utf8'));
+    await go('/web/acceso.html');
+    if (await waitFor('!!window.vanyven && !!vanyven.access && !!vanyven.map.getLayer("acceso-line")', 'la vista de acceso a paraderos y su capa')) {
+      await waitFor('vanyven.map.querySourceFeatures("acceso",{sourceLayer:"acceso"}).length>0', 'teselas de acceso dibujadas', 30_000);
+      await sleep(800);
+      const aLoaded = new Set(served.keys());
+      const tileBytes = () => [...wire].filter(([p]) => p.endsWith('acceso/weekday.pmtiles')).reduce((n, [, b]) => n + b, 0);
+      check([...aLoaded].some(p => p.endsWith('acceso/weekday.json')) && wire.has('/data/processed/public/acceso/weekday.pmtiles') && ![...aLoaded, ...wire.keys()].some(p => /saturday|sunday|analysis|\/routes\/|calles\//.test(p)),
+        'acceso: al abrir solo se piden el JSON y las teselas del día hábil', [...aLoaded].filter(p => p.includes('acceso')).map(p => p.split('/').pop()).join(', '));
+      check(tileBytes() > 0 && tileBytes() < 600_000, 'acceso: la vista inicial baja pocas teselas (no el archivo entero de ~3.8 MB)', `${Math.round(tileBytes() / 1024)} KB de teselas`);
+      check(accessFile.stops.length > 3000 && accessFile.stops.every(s => s[4].split(',').every(r => accessFile.routes[r])) && accessFile.km.length === 5
+        && Math.abs(accessFile.gold.pct.reduce((a, b) => a + b, 0) - 100) < 0.5 && accessFile.gold.le400_range[0] <= accessFile.gold.le400 && accessFile.gold.le400 <= accessFile.gold.le400_range[1],
+        'acceso: el JSON del día trae paraderos con rutas conocidas, km por clase y cifras de población coherentes', `${accessFile.stops.length} paraderos`);
+      check(await canvasFits(), 'acceso: el lienzo del mapa mide lo mismo que su contenedor (el centro del mapa no queda corrido)');
+      const aPanelOpen = () => ev('document.getElementById("access-toggle").getAttribute("aria-expanded")==="true"');
+      check(await visible('#access-panel') && await aPanelOpen() === !vp.mobile
+        && await ev('[...document.querySelectorAll("#classticks span")].map(s=>s.textContent).join(" ")') === '≤200 m ≤400 ≤800 ≤2000 +2 km'
+        && await ev('new Set([...document.querySelectorAll("#classbar span")].map(s=>s.style.background)).size') === 5,
+        'acceso: la escala de cinco colores se ve siempre; el panel empieza cerrado en celular y abierto en escritorio');
+      if (vp.mobile) await ev('document.getElementById("access-toggle").click()');
+      const aText = await ev('document.getElementById("access-panel").textContent');
+      check(/% de las personas/.test(aText) && /Entre \d+ y \d+ %/.test(aText) && /no una calificación del servicio/.test(aText) && /el INEGI no los avala/.test(aText)
+        && !/bueno|malo|buena|mala|deficiente|aceptable|frecuente|insuficiente/i.test(aText) && await ev('document.querySelectorAll("#access-rows tr").length') === 5,
+        'acceso: el panel da las cifras por clase y el rango, aclara que es análisis propio y no califica');
+      if (vp.mobile) await ev('document.getElementById("access-toggle").click()');  // abierto tapa la mitad del mapa: se cierra para tocar
+
+      // Las cinco clases se dibujan; los paraderos solo al acercarse
+      await ev('vanyven.map.jumpTo({center:[-89.62,20.97],zoom:11.5})');
+      await waitFor('new Set(vanyven.map.queryRenderedFeatures({layers:["acceso-line"]}).map(f=>f.properties.c)).size>=5', 'las cinco clases a la vista', 30_000);
+      check(await ev('vanyven.map.queryRenderedFeatures({layers:["paraderos"]}).length') === 0, 'acceso: de lejos no se dibujan los 3,000 paraderos');
+
+      // Un toque sobre un paradero abre su ficha, y gana a la calle que pasa debajo
+      const stop = accessFile.stops[1500];
+      const aRect = await ev('(()=>{const r=document.getElementById("map").getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()');
+      const ax = aRect[0] + aRect[2] / 2, ay = aRect[1] + aRect[3] / 2;
+      await ev(`vanyven.map.jumpTo({center:[${stop[2]},${stop[1]}],zoom:16.3})`);
+      await waitFor('vanyven.map.queryRenderedFeatures({layers:["paraderos"]}).length>0 && vanyven.map.queryRenderedFeatures({layers:["acceso-line"]}).length>0', 'paraderos y calles a la vista');
+      await sleep(400);
+      await tap(ax, ay);
+      if (await waitFor('vanyven.access.cardOpen()', 'ficha del paradero')) {
+        const title = await ev('document.getElementById("card-title").textContent'), sub = await ev('document.getElementById("card-sub").textContent');
+        const rows = await ev('[...document.querySelectorAll("#card-routes li")].map(l=>l.firstChild.textContent)');
+        check(await ev('vanyven.access.cardKind()') === 'stop' && title === (stop[3] || 'Paradero sin nombre') && sub === `Paradero ${stop[0]}` && rows.join() === stop[4]
+          && (await ev('document.querySelector("#card-routes li").textContent')).includes(accessFile.routes[rows[0]][0]),
+          'acceso: un toque sobre un paradero muestra su nombre, su número y sus rutas (con nombre y color)', `${title}, ${rows.length} rutas`);
+        check(vp.mobile ? !(await visible('#access-panel')) : await visible('#access-panel'), 'acceso: en celular la ficha ocupa el lugar del panel; en escritorio conviven');
+        check(await ev('location.search') === '' && await ev('location.hash') === '' && [...served.keys()].every(p => aLoaded.has(p) || p.endsWith('.pmtiles') || p.includes('basemap')),
+          'acceso: tocar no escribe nada en la dirección ni pide archivos de datos nuevos');
+        check(await noOverflow(), 'acceso: con la ficha abierta nada se sale del ancho');
+      }
+
+      // Un toque sobre una calle (sin paradero cerca) dice su clase
+      await ev('document.getElementById("card-close").click()');
+      const pick = await ev(`(()=>{const m=vanyven.map,r=m.getCanvas().getBoundingClientRect();
+        const stops=m.queryRenderedFeatures({layers:["paraderos"]}).map(f=>m.project(f.geometry.coordinates));
+        const far=p=>stops.every(s=>Math.hypot(s.x-p.x,s.y-p.y)>40);
+        for(const f of m.queryRenderedFeatures({layers:["acceso-line"]})){const g=f.geometry,ls=g.type==='LineString'?[g.coordinates]:g.coordinates;
+          for(const l of ls)for(let i=1;i<l.length;i++){const a=m.project(l[i-1]),b=m.project(l[i]),p={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+            if(Math.hypot(a.x-b.x,a.y-b.y)>30&&p.x>20&&p.y>20&&p.x<r.width-20&&p.y<r.height-200&&far(p))return [p.x,p.y]}}return null})()`);
+      check(!!pick, 'prueba: hay un tramo de calle sin paraderos cerca para tocar');
+      if (pick) {
+        await tap(aRect[0] + pick[0], aRect[1] + pick[1]);
+        if (await waitFor('vanyven.access.cardOpen()', 'ficha de la calle')) {
+          const near = await ev(`[...new Set(vanyven.map.queryRenderedFeatures([[${pick[0] - 10},${pick[1] - 10}],[${pick[0] + 10},${pick[1] + 10}]],{layers:["acceso-line"]}).map(f=>f.properties.c))]`);
+          const phrases = ['A 200 m o menos caminando', 'De 201 a 400 m caminando', 'De 401 a 800 m caminando', 'De 801 a 2000 m caminando', 'A más de 2 km caminando, o sin conexión con la red'];
+          const t = await ev('document.getElementById("card-title").textContent');
+          check(await ev('vanyven.access.cardKind()') === 'street' && near.map(c => phrases[c]).includes(t) && await ev('document.getElementById("card-routes").hidden') === true,
+            'acceso: un toque sobre una calle dice a qué distancia caminando queda un paradero (la clase de esa calle)', t);
+        }
+      }
+      await ev('vanyven.map.jumpTo({center:[-89.0,20.5],zoom:12})');
+      await sleep(500);
+      await tap(ax, ay);
+      check(await waitFor('!vanyven.access.cardOpen()', 'ficha cerrada al tocar donde no hay nada') && await visible('#access-panel'), 'acceso: tocar donde no hay calle ni paradero cierra la ficha');
+
+      // Cambiar de día recarga teselas, paraderos y cifras de ese día
+      await ev('vanyven.map.jumpTo({center:[-89.62,20.97],zoom:11.5})');
+      await ev('vanyven.access.setDay("sunday")');
+      await waitFor('vanyven.access.day()==="sunday"', 'cambio a domingo');
+      await waitFor('vanyven.map.querySourceFeatures("acceso",{sourceLayer:"acceso"}).length>0', 'teselas del domingo', 30_000);
+      await sleep(500);
+      check(await ev('vanyven.map.getSource("acceso").url').then(u => u.endsWith('acceso/sunday.pmtiles')) && wire.has('/data/processed/public/acceso/sunday.pmtiles') && [...served.keys()].some(p => p.endsWith('acceso/sunday.json'))
+        && await ev('vanyven.map.getSource("paraderos").serialize().data.features.length') === accessSunday.stops.length
+        && (await ev('document.getElementById("access-brief").textContent')).startsWith(`${accessSunday.gold.le400.toLocaleString('es-MX', { minimumFractionDigits: 1 })} %`)
+        && /Domingo/.test(await ev('document.getElementById("access-stats").textContent')) && await ev('document.querySelector("#day-group button[data-day=sunday]").getAttribute("aria-pressed")') === 'true',
+        'acceso: al cambiar a domingo se cargan sus teselas, paraderos y cifras', `${accessFile.stops.length} -> ${accessSunday.stops.length} paraderos`);
+      check(await noOverflow() && await ev('[...document.querySelectorAll("#day-group button, #access-toggle")].every(e=>e.getBoundingClientRect().height>=44)'), 'acceso: nada se sale del ancho y los controles miden al menos 44 px');
+      check(await creditsOk(['ATY', 'INEGI', 'Protomaps', 'OpenStreetMap']), 'acceso: el ícono (i) del mapa trae la no afiliación y las fuentes, y no hay pie aparte');
     }
 
     // Mapa vacío y selector
