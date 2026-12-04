@@ -6,12 +6,9 @@ import { summarize, access } from './zone.js';
 import { fillRouteRows } from './route-rows.js';
 import { createDays } from './days.js';
 import { bindToggle } from './panel.js';
+import { $, fmt, say, emptyCollection as empty } from './ui.js';
 
-const $ = id => document.getElementById(id);
-const fmt = n => n.toLocaleString('es-MX');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const say = (el, msg) => { el.textContent = msg; el.hidden = !msg; };
-const empty = () => ({ type: 'FeatureCollection', features: [] });
 
 async function fetchJson(path) {
   const r = await fetch(`${ANALYSIS_BASE}/${path}`);

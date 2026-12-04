@@ -6,11 +6,9 @@ import { mapStyle, closeAttribution } from './basemap.js';
 import { fillRouteRows } from './route-rows.js';
 import { createDays } from './days.js';
 import { bindToggle } from './panel.js';
+import { $, fmt, say, addPick, cardSlot } from './ui.js';
 
-const $ = id => document.getElementById(id);
-const fmt = n => n.toLocaleString('es-MX');
 const pct = n => n.toLocaleString('es-MX', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const say = (el, msg) => { el.textContent = msg; el.hidden = !msg; };
 const HIT_STREET_PX = 10, HIT_STOP_PX = 14;  // al tocar, se busca en un cuadro de este radio
 const STOPS_MINZOOM = 13;
 
@@ -72,20 +70,10 @@ async function main() {
   });
 
   // --- ficha: de una calle (su clase) o de un paradero (nombre y rutas)
-  const narrow = matchMedia('(max-width: 699px)');
-  const empty = { type: 'FeatureCollection', features: [] };
+  const slot = cardSlot({ map, card, panel, hint });
   let cardKind = null;
-  function closeCard() {
-    card.hidden = true; cardKind = null;
-    panel.hidden = false;
-    map.getSource('pick')?.setData(empty);
-  }
-  function showCard(kind, at) {
-    cardKind = kind; card.hidden = false;
-    panel.hidden = narrow.matches;  // en el celular la ficha ocupa el lugar del panel
-    map.getSource('pick').setData({ type: 'Feature', geometry: { type: 'Point', coordinates: at } });
-    hint.hidden = true;
-  }
+  function closeCard() { cardKind = null; slot.close(); }
+  function showCard(kind, at) { cardKind = kind; slot.open(at); }
   function openStreet(c, lngLat) {
     $('card-title').textContent = ACCESS_CLASSES[c].phrase;
     $('card-sub').textContent = c === 4 ? 'Distancia por las calles de OpenStreetMap hasta el paradero más cercano con servicio ese día.' : 'Hasta el paradero más cercano con servicio ese día, por las calles de OpenStreetMap.';
@@ -125,8 +113,10 @@ async function main() {
       say(statusEl, '');
       info = loadedDay;
       renderPanel();
-      map.getSource('acceso').setUrl(tilesUrl(key));
-      map.getSource('paraderos').setData(stopsGeoJson(info));
+      if (map.getSource('acceso')) {  // antes de que cargue el mapa no existe: nace con el día vigente
+        map.getSource('acceso').setUrl(tilesUrl(key));
+        map.getSource('paraderos').setData(stopsGeoJson(info));
+      }
       closeCard();
     },
     onError() { say(statusEl, 'No se pudieron cargar los datos de ese día. Intenta de nuevo.'); },
@@ -136,7 +126,6 @@ async function main() {
   await loaded;
   map.addSource('acceso', { type: 'vector', url: tilesUrl(days.day()) });
   map.addSource('paraderos', { type: 'geojson', data: stopsGeoJson(info) });
-  map.addSource('pick', { type: 'geojson', data: empty });
   map.addLayer({
     id: 'acceso-line', type: 'line', source: 'acceso', 'source-layer': 'acceso',
     layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['-', 4, ['get', 'c']] },  // las más cercanas, encima
@@ -152,16 +141,36 @@ async function main() {
       'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 2.5, 16, 5, 18, 8],
     },
   });
-  map.addLayer({ id: 'pick-ring', type: 'circle', source: 'pick', paint: { 'circle-radius': 13, 'circle-opacity': 0, 'circle-stroke-color': '#111111', 'circle-stroke-width': 3 } });
+  addPick(map);
 
+  // Qué hay bajo el dedo: el rasgo más cercano al toque dentro del radio. Un paradero gana a la calle que pasa debajo.
   const around = (point, px, layer) => map.queryRenderedFeatures([[point.x - px, point.y - px], [point.x + px, point.y + px]], { layers: [layer] });
+  const parts = g => (g.type === 'Point' ? [[g.coordinates, g.coordinates]] : g.type === 'LineString' ? [g.coordinates] : g.coordinates);
+  function distancePx(point, geometry) {  // del toque al punto o a la línea, en píxeles de pantalla
+    let best = Infinity;
+    for (const line of parts(geometry)) {
+      for (let i = 1; i < line.length; i++) {
+        const a = map.project(line[i - 1]), b = map.project(line[i]), dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+        const t = len2 ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / len2)) : 0;
+        best = Math.min(best, Math.hypot(point.x - a.x - t * dx, point.y - a.y - t * dy));
+      }
+    }
+    return best;
+  }
+  const nearest = (point, features) => features.map(f => [distancePx(point, f.geometry), f]).sort((a, b) => a[0] - b[0])[0]?.[1];
+  const target = point => {
+    const stop = nearest(point, around(point, HIT_STOP_PX, 'paraderos'));
+    if (stop) return { stop };
+    const street = nearest(point, around(point, HIT_STREET_PX, 'acceso-line'));
+    return street ? { street } : null;
+  };
   map.on('click', e => {
-    const stop = around(e.point, HIT_STOP_PX, 'paraderos')[0];  // un paradero gana a la calle que pasa debajo
-    if (stop) { openStop(stop.properties, stop.geometry.coordinates); return; }
-    const street = around(e.point, HIT_STREET_PX, 'acceso-line')[0];
-    if (street) openStreet(Number(street.properties.c), e.lngLat); else closeCard();
+    const hit = target(e.point);
+    if (hit?.stop) openStop(hit.stop.properties, hit.stop.geometry.coordinates);
+    else if (hit) openStreet(Number(hit.street.properties.c), e.lngLat);
+    else closeCard();
   });
-  map.on('mousemove', e => { map.getCanvas().style.cursor = around(e.point, HIT_STREET_PX, 'paraderos').length || around(e.point, HIT_STREET_PX, 'acceso-line').length ? 'pointer' : ''; });
+  map.on('mousemove', e => { map.getCanvas().style.cursor = target(e.point) ? 'pointer' : ''; });
 
   say(hint, 'Toca una calle para ver su distancia a un paradero. Acércate para ver los paraderos.');
   renderPanel();

@@ -20,7 +20,8 @@ Español para docs, comentarios y comunicación. Identificadores de código en i
 
 ## Convenciones
 - Python ≥ 3.11 gestionado con `uv`; lint con `ruff` (`uv run ruff check pipeline`); pruebas con
-  `PYTHONPATH=pipeline uv run python pipeline/tests/test_pipeline.py` (sin dependencias nuevas). Prueba de humo del visor
+  `uv run pytest` (pytest 9.2.0 en el grupo `dev`; `pyproject.toml` fija `pythonpath`; el runner antiguo
+  `PYTHONPATH=pipeline uv run python pipeline/tests/test_pipeline.py` sigue sirviendo). Prueba de humo del visor
   (después de `viewer`; Node vía `fnm`, usa el Chrome instalado, sin paquetes): `node pipeline/tests/viewer_smoke.mjs`.
 - Código del pipeline en `pipeline/va_y_ven/`. Ejecutar con `PYTHONPATH=pipeline uv run python -m va_y_ven.<modulo>`.
 - Web: sitio estático **sin empaquetador** (páginas y módulos JS nativos + MapLibre GL JS verificado por huella) en

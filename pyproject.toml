@@ -12,7 +12,10 @@ dependencies = [
 
 [dependency-groups]
 # Se añaden cuando se necesiten (p. ej. jupyterlab).
-dev = ["ruff"]
+dev = [
+    "pytest>=9.2.0",
+    "ruff",
+]
 
 # Defensas de cadena de suministro (ver docs/DECISIONS.md):
 # - exclude-newer: ignora versiones publicadas después de esta fecha (espera de ~7 días).
@@ -21,6 +24,10 @@ dev = ["ruff"]
 [tool.uv]
 exclude-newer = "2026-11-03T00:00:00Z"
 no-build = true
+
+[tool.pytest.ini_options]
+pythonpath = ["pipeline"]    # equivale a PYTHONPATH=pipeline
+testpaths = ["pipeline/tests"]
 
 [tool.ruff]
 line-length = 100

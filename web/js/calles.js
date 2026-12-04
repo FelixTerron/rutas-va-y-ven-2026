@@ -5,10 +5,8 @@ import { mapStyle, closeAttribution } from './basemap.js';
 import { fillRouteRows } from './route-rows.js';
 import { createDays } from './days.js';
 import { bindToggle } from './panel.js';
+import { $, fmt, say, addPick, cardSlot } from './ui.js';
 
-const $ = id => document.getElementById(id);
-const fmt = n => n.toLocaleString('es-MX');
-const say = (el, msg) => { el.textContent = msg; el.hidden = !msg; };
 const HIT_PX = 10;  // al tocar, se busca la calle en un cuadro de este radio
 
 async function main() {
@@ -63,21 +61,13 @@ async function main() {
   const minFilter = () => ['>=', ['get', 'n'], Number(slider.value)];
 
   // --- ficha de la calle tocada
-  const narrow = matchMedia('(max-width: 699px)');
-  const empty = { type: 'FeatureCollection', features: [] };
-  function closeCard() {
-    card.hidden = true;
-    panel.hidden = false;
-    map.getSource('pick')?.setData(empty);
-  }
+  const slot = cardSlot({ map, card, panel, hint });
+  const closeCard = slot.close;
   function openCard(p, lngLat) {
     const routes = p.r.split(',');
     $('card-title').textContent = `${routes.length} ${routes.length === 1 ? 'ruta pasa' : 'rutas pasan'} por esta calle`;
     fillRouteRows($('card-routes'), routes, r => data.routes[r]);
-    card.hidden = false;
-    panel.hidden = narrow.matches;  // en el celular la ficha ocupa el lugar del panel
-    map.getSource('pick').setData({ type: 'Feature', geometry: { type: 'Point', coordinates: [lngLat.lng, lngLat.lat] } });
-    hint.hidden = true;
+    slot.open([lngLat.lng, lngLat.lat]);
   }
   $('card-close').addEventListener('click', closeCard);
 
@@ -96,8 +86,10 @@ async function main() {
       say(statusEl, '');
       data = loadedDay;
       renderStats();
-      map.getSource('calles').setData(data);
-      map.setFilter('calles-line', minFilter());
+      if (map.getSource('calles')) {  // antes de que cargue el mapa no existe: nace con los datos del día vigente
+        map.getSource('calles').setData(data);
+        map.setFilter('calles-line', minFilter());
+      }
       closeCard();
     },
     onError() { say(statusEl, 'No se pudieron cargar los datos de ese día. Intenta de nuevo.'); },
@@ -106,7 +98,6 @@ async function main() {
 
   await loaded;
   map.addSource('calles', { type: 'geojson', data });
-  map.addSource('pick', { type: 'geojson', data: empty });
   map.addLayer({
     id: 'calles-line', type: 'line', source: 'calles', filter: minFilter(),
     layout: { 'line-cap': 'round', 'line-join': 'round', 'line-sort-key': ['get', 'n'] },  // las de más rutas, encima
@@ -115,7 +106,7 @@ async function main() {
       'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.2, 13, 2.5, 16, 5, 18, 8],
     },
   });
-  map.addLayer({ id: 'pick-ring', type: 'circle', source: 'pick', paint: { 'circle-radius': 13, 'circle-opacity': 0, 'circle-stroke-color': '#111111', 'circle-stroke-width': 3 } });
+  addPick(map);
 
   const hits = point => map.queryRenderedFeatures([[point.x - HIT_PX, point.y - HIT_PX], [point.x + HIT_PX, point.y + HIT_PX]], { layers: ['calles-line'] });
   const best = point => hits(point).sort((a, b) => b.properties.n - a.properties.n)[0];  // con varias calles cerca, la de más rutas

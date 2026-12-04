@@ -1,7 +1,8 @@
 """Pruebas de la lógica delicada del pipeline, con datos inventados (no descargan nada).
 
-Sin dependencias nuevas: son funciones ``test_*`` (también corren con pytest, si se añade).
-Uso (desde la raíz del repo):  PYTHONPATH=pipeline uv run python pipeline/tests/test_pipeline.py
+Son funciones ``test_*`` simples. Uso (desde la raíz del repo; ``pyproject.toml`` ya fija la ruta):
+    uv run pytest                 (recomendado: muestra qué prueba falla y por qué)
+    PYTHONPATH=pipeline uv run python pipeline/tests/test_pipeline.py     (sin pytest, sirve igual)
 """
 
 from __future__ import annotations

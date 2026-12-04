@@ -506,6 +506,59 @@ try {
             'acceso: un toque sobre una calle dice a qué distancia caminando queda un paradero (la clase de esa calle)', t);
         }
       }
+      // Con dos paraderos al alcance del dedo (a 20 px), gana el más cercano, no el primero que devuelva el mapa
+      const pair = await ev(`(()=>{const S=vanyven.access.info().stops.map(([id,lat,lng])=>({id,lat,lng})),k=Math.PI/180,
+        m=(a,b)=>Math.hypot((a.lng-b.lng)*Math.cos(a.lat*k),a.lat-b.lat)*111320;
+        for(const a of S)for(const b of S){if(a.id>=b.id||Math.abs(a.lat-b.lat)>0.0015)continue;const d=m(a,b);
+          if(d<40||d>150)continue;const mid={lat:(a.lat+b.lat)/2,lng:(a.lng+b.lng)/2};
+          if(S.filter(c=>m(mid,c)<300).length===2)return {a,b,d}}return null})()`);
+      check(!!pair, 'prueba: hay dos paraderos a 40-150 m entre sí y ninguno más cerca');
+      if (pair) {
+        await ev('document.getElementById("card-close").click()');
+        await ev(`vanyven.map.jumpTo({center:[${pair.a.lng},${pair.a.lat}],zoom:Math.log2(20*78271.52*Math.cos(${pair.a.lat}*Math.PI/180)/${pair.d})})`);
+        await waitFor('vanyven.map.queryRenderedFeatures({layers:["paraderos"]}).length>=2', 'los dos paraderos a la vista');
+        await sleep(400);
+        if (await ev('document.getElementById("access-toggle").getAttribute("aria-expanded")') === 'true' && vp.mobile) await ev('document.getElementById("access-toggle").click()');
+        const spot = await ev(`(()=>{const m=vanyven.map,a=m.project([${pair.a.lng},${pair.a.lat}]),b=m.project([${pair.b.lng},${pair.b.lat}]),k=7/Math.hypot(b.x-a.x,b.y-a.y);
+          return {gap:Math.hypot(b.x-a.x,b.y-a.y),nearA:[a.x+(b.x-a.x)*k,a.y+(b.y-a.y)*k],nearB:[b.x+(a.x-b.x)*k,b.y+(a.y-b.y)*k]}})()`);
+        const opened = [];
+        for (const at of [spot.nearA, spot.nearB]) {
+          await ev('document.getElementById("card-close").click()');
+          const r = await ev('(()=>{const r=document.getElementById("map").getBoundingClientRect();return [r.left,r.top]})()');  // medido ahora: a 7 px del paradero no sobra ni uno
+          await tap(r[0] + at[0], r[1] + at[1]);
+          const top = await ev(`(()=>{const e=document.elementFromPoint(${r[0] + at[0]},${r[1] + at[1]});return e&&(e.id||e.className||e.tagName)})()`);
+          await waitFor('vanyven.access.cardOpen()', `ficha del paradero más cercano (bajo el dedo: ${top})`, 5_000);
+          opened.push(await ev('document.getElementById("card-sub").textContent'));
+          await sleep(500);  // dos toques seguidos serían un doble toque: el mapa se acercaría en vez de abrir la ficha
+        }
+        check(spot.gap > 15 && spot.gap < 25 && opened[0] === `Paradero ${pair.a.id}` && opened[1] === `Paradero ${pair.b.id}`,
+          'acceso: con dos paraderos al alcance del dedo se abre el más cercano al toque', `${opened.join(' y ')}; a ${Math.round(spot.gap)} px entre sí`);
+      }
+
+      // Con una calle de mejor clase al lado (la que MapLibre dibuja y devuelve primero), un toque sobre un tramo da la clase de ese tramo
+      await ev('document.getElementById("card-close").click()');
+      await ev('vanyven.map.jumpTo({center:[-89.62,20.97],zoom:12.8})');
+      await waitFor('vanyven.map.queryRenderedFeatures({layers:["acceso-line"]}).length>0', 'calles a la vista');
+      await sleep(500);
+      const spots = await ev(`(()=>{const m=vanyven.map,r=m.getCanvas().getBoundingClientRect(),out=[];let seen=0;
+        for(const f of m.queryRenderedFeatures({layers:["acceso-line"]})){const g=f.geometry,ls=g.type==='LineString'?[g.coordinates]:g.coordinates;
+          for(const l of ls)for(let i=1;i<l.length;i++){const a=m.project(l[i-1]),b=m.project(l[i]),x=(a.x+b.x)/2,y=(a.y+b.y)/2;
+            if(Math.hypot(a.x-b.x,a.y-b.y)<12||x<20||y<90||x>r.width-60||y>r.height-200||++seen>4000||out.length>=6)continue;
+            if(document.elementFromPoint(r.left+x,r.top+y)!==m.getCanvas())continue;  // el panel o un botón lo tapan
+            const c=f.properties.c;
+            if(m.queryRenderedFeatures([[x-10,y-10],[x+10,y+10]],{layers:["acceso-line"]}).some(h=>h.properties.c<c))out.push([x,y,c])}}return out})()`);
+      check(spots.length >= 4, 'prueba: hay tramos de calle con otra de mejor clase a menos de 10 px', `${spots.length} tramos`);
+      const classPhrases = ['A 200 m o menos caminando', 'De 201 a 400 m caminando', 'De 401 a 800 m caminando', 'De 801 a 2000 m caminando', 'A más de 2 km caminando, o sin conexión con la red'];
+      let right = 0;
+      for (const [x, y, c] of spots) {
+        await ev('document.getElementById("card-close").click()');
+        const r = await ev('(()=>{const r=document.getElementById("map").getBoundingClientRect();return [r.left,r.top]})()');
+        await tap(r[0] + x, r[1] + y);
+        await waitFor('vanyven.access.cardOpen()', 'ficha de la calle tocada', 5_000);
+        if (await ev('document.getElementById("card-title").textContent') === classPhrases[c]) right++;
+        await sleep(500);  // sin doble toque
+      }
+      check(spots.length >= 4 && right === spots.length, 'acceso: un toque sobre un tramo da la clase de ese tramo aunque haya una calle de mejor clase al lado', `${right} de ${spots.length}`);
       await ev('vanyven.map.jumpTo({center:[-89.0,20.5],zoom:12})');
       await sleep(500);
       await tap(ax, ay);
@@ -525,6 +578,25 @@ try {
       check(await noOverflow() && await ev('[...document.querySelectorAll("#day-group button, #access-toggle")].every(e=>e.getBoundingClientRect().height>=44)'), 'acceso: nada se sale del ancho y los controles miden al menos 44 px');
       check(await creditsOk(['ATY', 'INEGI', 'Protomaps', 'OpenStreetMap']), 'acceso: el ícono (i) del mapa trae la no afiliación y las fuentes, y no hay pie aparte');
     }
+
+    // Pulsar un día antes de que el mapa termine de cargar: sin errores, y la página queda en ese día
+    const earlyDay = async (url, ready) => {
+      const { result: { identifier } } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `new MutationObserver((_, o) => {
+        const b = document.querySelector('#day-group button[data-day=sunday]'); if (b) { b.click(); o.disconnect(); } }).observe(document, { childList: true, subtree: true });` });
+      const before = jsErrors.length;
+      try { await go(url); await waitFor(ready, 'la página con el domingo pedido antes de cargar', 30_000); await sleep(800); }
+      finally { await send('Page.removeScriptToEvaluateOnNewDocument', { identifier }); }
+      return { errors: jsErrors.length - before, status: await ev('document.getElementById("status").hidden') };
+    };
+    let early = await earlyDay('/web/acceso.html', '!!window.vanyven && !!vanyven.access && !!vanyven.map.getLayer("acceso-line") && vanyven.access.day()==="sunday"');
+    check(early.errors === 0 && early.status && await ev('vanyven.map.getSource("acceso").url').then(u => u.endsWith('acceso/sunday.pmtiles'))
+      && await ev('vanyven.map.getSource("paraderos").serialize().data.features.length') === accessSunday.stops.length
+      && (await ev('document.getElementById("access-stats").textContent')).startsWith('Domingo'),
+      'acceso: pulsar «Domingo» antes de que cargue el mapa no da errores y la página queda en domingo', `${early.errors} errores`);
+    early = await earlyDay('/web/calles.html', '!!window.vanyven && !!vanyven.streets && !!vanyven.map.getLayer("calles-line") && vanyven.streets.day()==="sunday"');
+    check(early.errors === 0 && early.status && await ev('vanyven.map.getSource("calles").serialize().data.features.length') === await ev('vanyven.streets.data().features.length')
+      && (await ev('document.getElementById("street-stats").textContent')).startsWith('Domingo'),
+      'calles: pulsar «Domingo» antes de que cargue el mapa no da errores y la página queda en domingo', `${early.errors} errores`);
 
     // Mapa vacío y selector
     await go('/web/mapa.html');
